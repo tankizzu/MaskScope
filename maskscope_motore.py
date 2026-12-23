@@ -78,6 +78,12 @@ def raccogli_fotogrammi(prefisso, cartella, totale, inizio=0):
     return spostati
 
 
+def nome_maschera(k):
+    """Nome della maschera del fotogramma k SENZA cifre (00012 -> m_aaabc.png): se il nome finisce
+    con un numero, DaVinci lo prende per una sequenza di immagini e carica sempre la prima."""
+    return "m_" + "".join(chr(ord("a") + int(c)) for c in f"{k:05d}") + ".png"
+
+
 def cancella_lavoro(base, tieni_maschere=False):
     """Cancella i file di un lavoro (MaskScope_<id>...). Con tieni_maschere lascia
     le maschere finite e i file di stato che servono al nodo."""
@@ -263,7 +269,7 @@ def main(percorso_lavoro):
         alpha = s.rifinisci(m.reshape(h, w).astype(bool), img, imp)
         if (W, H) != (w, h):
             alpha = cv2.resize(alpha, (W, H), interpolation=cv2.INTER_LINEAR)
-        cv2.imwrite(os.path.join(uscita, f"m_{int(os.path.splitext(nome)[0]):05d}.png"), alpha)
+        cv2.imwrite(os.path.join(uscita, nome_maschera(int(os.path.splitext(nome)[0]))), alpha)
         print(f"\r  {i + 1}/{n}", end="", flush=True)
     print()
     if job.get("anteprima"):
@@ -271,7 +277,7 @@ def main(percorso_lavoro):
         img = cv2.imread(os.path.join(cartella, nomi[chiave]))
         if (W, H) != (w, h):
             img = cv2.resize(img, (W, H), interpolation=cv2.INTER_LINEAR)
-        a = cv2.imread(os.path.join(uscita, f"m_{int(os.path.splitext(nomi[chiave])[0]):05d}.png"), 0)
+        a = cv2.imread(os.path.join(uscita, nome_maschera(int(os.path.splitext(nomi[chiave])[0]))), 0)
         a = a.astype(np.float32)[..., None] / 255.0
         rosso = np.array([40, 40, 255], np.float32)
         prova = (img.astype(np.float32) * (1 - 0.55 * a) + rosso * 0.55 * a).clip(0, 255).astype(np.uint8)

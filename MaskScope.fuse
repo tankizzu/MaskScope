@@ -17,7 +17,7 @@ Uso:
 Richiede l'installazione fatta con installa.bat (motore in %APPDATA%\MaskScope).
 --]]--
 
-VERSIONE = "1.9"
+VERSIONE = "2.0"
 
 FuRegisterClass("MaskScope", CT_Tool, {
     REGS_Name = "MaskScope",
@@ -772,6 +772,13 @@ local function raccogli(req, dir, src)
     return true
 end
 
+-- nome della maschera senza cifre (00012 -> m_aaabc.png): con un numero finale DaVinci
+-- prende il file per una sequenza di immagini e carica sempre la prima maschera
+local function nome_maschera(k)
+    local cifre = string.format("%05d", k)
+    return "m_" .. cifre:gsub("%d", function(c) return string.char(97 + tonumber(c)) end) .. ".png"
+end
+
 local function carica_matte(path)
     local c = Clip(path, false)
     c:Open()
@@ -895,7 +902,7 @@ process_vero = function(req)
     local fi = io.open(dir .. "_inizio.txt", "r")
     if fi then s = tonumber(fi:read("*a")) or 0 fi:close() end
     local t = math.floor(req.Time + 0.5)
-    local m = carica_matte(dir .. "_matte" .. SEP .. string.format("m_%05d.png", t - s))
+    local m = carica_matte(dir .. "_matte" .. SEP .. nome_maschera(t - s))
     if not m then
         OutImage:Set(req, src)
         return
