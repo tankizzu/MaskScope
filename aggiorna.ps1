@@ -41,7 +41,36 @@ try {
     $v = (Get-Content (Join-Path $dest 'versione.txt') -Raw).Trim()
     Write-Host ''
     Write-Host ('  FATTO: MaskScope versione ' + $v)
-    Write-Host '  Chiudi e riapri DaVinci Resolve per usare la nuova versione.'
+
+    # riavvio automatico di DaVinci: un aiutante invisibile aspetta che questa finestra
+    # si chiuda (finche' e' aperta DaVinci e' bloccato), poi chiude DaVinci in modo
+    # normale (se il progetto non e' salvato, DaVinci chiede se salvarlo) e lo riapre
+    $resolve = Get-Process -Name 'Resolve' -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($resolve) {
+        $exe = $resolve.Path
+        if (-not $exe) { $exe = Join-Path $env:ProgramFiles 'Blackmagic Design\DaVinci Resolve\Resolve.exe' }
+        $aiutante = @"
+`$ErrorActionPreference = 'SilentlyContinue'
+Wait-Process -Id $PID -Timeout 120
+Start-Sleep -Seconds 3
+`$r = Get-Process -Id $($resolve.Id)
+if (`$r) {
+    [void]`$r.CloseMainWindow()
+    if (-not `$r.WaitForExit(600000)) { exit }
+}
+Start-Sleep -Seconds 3
+Start-Process -FilePath '$exe'
+"@
+        $file = Join-Path $env:TEMP 'maskscope_riavvio.ps1'
+        Set-Content -Path $file -Value $aiutante -Encoding UTF8
+        Start-Process powershell -WindowStyle Hidden -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $file)
+        Write-Host ''
+        Write-Host '  Tra poco DaVinci si chiude e si riapre da solo.'
+        Write-Host '  Se ti chiede di salvare il progetto, rispondi di si.'
+    }
+    else {
+        Write-Host '  Chiudi e riapri DaVinci Resolve per usare la nuova versione.'
+    }
     Start-Sleep -Seconds 5
 }
 catch {

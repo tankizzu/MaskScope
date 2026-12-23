@@ -50,7 +50,8 @@ Per bordi più morbidi o più stretti cambia **Bordi** o **Allarga / restringi**
 ## Aggiornare MaskScope
 
 Nel nodo MaskScope premi **Aggiorna MaskScope**: si apre una finestra che scarica da GitHub
-l'ultima versione (pochi secondi). Poi chiudi e riapri DaVinci. In alto nell'Inspector vedi
+l'ultima versione (pochi secondi). Quando la finestra si chiude, DaVinci si chiude e si
+riapre da solo; se il progetto non è salvato, DaVinci chiede se salvarlo: rispondi di sì. In alto nell'Inspector vedi
 il numero di versione installato.
 
 Il repository GitHub deve essere **Pubblico**, altrimenti il download non è permesso.

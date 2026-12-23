@@ -329,7 +329,7 @@ function aggiorna_maskscope()
     if f then f:close() end
     log("Aggiornamento terminato, versione scaricata: " .. v)
     if v ~= VERSIONE then
-        InStato:SetSource(Text("Scaricata la versione " .. v .. ". Chiudi e riapri DaVinci per usarla."), 0, 0)
+        InStato:SetSource(Text("Scaricata la versione " .. v .. ". DaVinci ora si chiude e si riapre da solo (se chiede di salvare, rispondi si)."), 0, 0)
     else
         InStato:SetSource(Text("Hai gia' l'ultima versione (" .. v .. ")."), 0, 0)
     end
