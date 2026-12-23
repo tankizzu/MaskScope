@@ -17,7 +17,7 @@ Uso:
 Richiede l'installazione fatta con installa.bat (motore in %APPDATA%\MaskScope).
 --]]--
 
-VERSIONE = "2.3"
+VERSIONE = "2.4"
 
 FuRegisterClass("MaskScope", CT_Tool, {
     REGS_Name = "MaskScope",
@@ -615,8 +615,8 @@ end
 
 local function servizio_acceso()
     local t = leggi_file(base_motore() .. SEP .. "servizio_vivo.txt")
-    local v = t and tonumber((t:match("^(%S+)") or ""):gsub(",", "."), 10)
-    return v ~= nil and (os.time() - v) < 10
+    local v = t and tonumber(t:match("^%s*(%d+)") or "")   -- secondi interi (i decimali non servono)
+    return v ~= nil and (os.time() - v) < 15
 end
 
 local ULTIMO_AVVIO_SERVIZIO = 0
@@ -1009,7 +1009,9 @@ process_vero = function(req)
     if not esiste(fatto) then
         if esiste(dir .. "_in_corso") then
             local avvio = tonumber(leggi_file(dir .. "_in_corso") or "") or os.time()
-            if esiste(dir .. "_errore.txt") or (os.time() - avvio > 120 and not servizio_acceso()) then
+            local ultimo_passo = tonumber((leggi_file(dir .. "_progresso.txt") or ""):match("|(%d+)%s*$") or "") or avvio
+            local fermo = os.time() - avvio > 120 and not servizio_acceso() and os.time() - ultimo_passo > 300
+            if esiste(dir .. "_errore.txt") or fermo then
                 chiudi_lavoro(dir)
             else
                 local perc, testo = leggi_progresso(dir)

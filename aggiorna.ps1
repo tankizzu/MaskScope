@@ -35,6 +35,14 @@ try {
         Write-Host ('    ' + $f)
     }
 
+    # l'effetto per la pagina Edit anche nella cartella comune di DaVinci (se Windows lo permette)
+    try {
+        $comune = Join-Path $env:ProgramData 'Blackmagic Design\DaVinci Resolve\Fusion\Templates\Edit\Effects'
+        New-Item -ItemType Directory -Force -Path $comune -ErrorAction Stop | Out-Null
+        Copy-Item -Force (Join-Path $effetti 'MaskScope.setting') $comune -ErrorAction Stop
+        Write-Host '    MaskScope.setting (cartella comune)'
+    } catch { Write-Host '    (cartella comune non scrivibile: uso solo quella utente)' }
+
     # librerie aggiuntive, se una nuova versione ne richiede
     $python = Join-Path $dest 'venv\Scripts\python.exe'
     $uv = Get-ChildItem -Path (Join-Path $dest 'uv') -Filter 'uv.exe' -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1

@@ -92,6 +92,8 @@ if not exist "%FUSES%" mkdir "%FUSES%"
 copy /y "%~dp0MaskScope.fuse" "%FUSES%\" >nul || goto errore
 if not exist "%RESOLVE%\Templates\Edit\Effects" mkdir "%RESOLVE%\Templates\Edit\Effects"
 copy /y "%~dp0MaskScope.setting" "%RESOLVE%\Templates\Edit\Effects\" >nul || goto errore
+mkdir "%ProgramData%\Blackmagic Design\DaVinci Resolve\Fusion\Templates\Edit\Effects" >nul 2>&1
+copy /y "%~dp0MaskScope.setting" "%ProgramData%\Blackmagic Design\DaVinci Resolve\Fusion\Templates\Edit\Effects\" >nul 2>&1
 
 echo.
 echo  ===  INSTALLAZIONE COMPLETATA  ===

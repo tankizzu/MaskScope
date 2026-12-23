@@ -539,7 +539,7 @@ def servizio(minuti_attesa=30):
         while acceso[0]:
             try:
                 with open(vivo, "w") as f:
-                    f.write(f"{time.time()} {os.getpid()}")
+                    f.write(f"{int(time.time())} {os.getpid()}")
             except OSError:
                 pass
             time.sleep(2)
