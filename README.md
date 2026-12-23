@@ -26,7 +26,9 @@ Dietro le quinte usa **SAM 2** di Meta (gratuito e open source), che l'installat
 4. Clic sul nodo MaskScope: a destra (Inspector) vedi i comandi. Nel visore compare un **mirino**.
 5. Vai su un fotogramma in cui le persone si vedono bene e **trascina il mirino sul busto della persona** (non sul viso, se no prende solo la testa).
    - Altre persone: spunta **Persona 2**, **Persona 3**, ... e trascina i loro mirini.
-   - Se viene preso qualcosa che non c'entra: spunta **Escludi zona 1** e metti quel mirino sopra.
+   - Se manca un pezzo (dita, capelli, una borsa): spunta **Aggiungi punto 1** (fino a 4) e metti quel
+     mirino sul pezzo mancante; si unisce alla persona più vicina.
+   - Se viene preso qualcosa che non c'entra: spunta **Escludi zona 1** e metti quel mirino sopra. (fino a 4 zone)
 6. Premi **1. Prova sul fotogramma**: dopo qualche secondo (la prima volta di più) nel visore la
    persona trovata diventa **rossa** con il contorno giallo. Se non va bene, sposta i mirini o usa
    Escludi zona e premi di nuovo **1. Prova**.

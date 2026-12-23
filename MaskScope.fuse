@@ -17,7 +17,7 @@ Uso:
 Richiede l'installazione fatta con installa.bat (motore in %APPDATA%\MaskScope).
 --]]--
 
-VERSIONE = "2.5"
+VERSIONE = "2.6"
 
 FuRegisterClass("MaskScope", CT_Tool, {
     REGS_Name = "MaskScope",
@@ -33,7 +33,8 @@ FuRegisterClass("MaskScope", CT_Tool, {
 })
 
 local N_PERSONE = 4
-local N_ESCLUSI = 2
+local N_ESCLUSI = 4
+local N_PIU = 4        -- punti in piu' (dita, capelli...): vanno alla persona piu' vicina
 local CHIAVE_DA_PRENDERE = -100000
 local MODELLI = { "tiny", "small", "base", "large" }
 local BORDI = { "precisi", "morbidi", "netti" }
@@ -192,6 +193,27 @@ function Create()
             INPID_PreviewControl = "CrosshairControl",
             INP_DefaultX = 0.1,
             INP_DefaultY = 0.1 + 0.1 * i,
+            PC_Visible = false,
+            IC_Visible = false,
+        })
+    end
+
+    InPiu, InPiuAttivo = {}, {}
+    for i = 1, N_PIU do
+        InPiuAttivo[i] = self:AddInput("Aggiungi punto " .. i, "PiuAttivo" .. i, {
+            LINKID_DataType = "Number",
+            INPID_InputControl = "CheckboxControl",
+            INP_Integer = true,
+            INP_Default = 0,
+            INP_DoNotifyChanged = true,
+            INP_External = false,
+        })
+        InPiu[i] = self:AddInput("Mirino aggiungi " .. i, "Piu" .. i, {
+            LINKID_DataType = "Point",
+            INPID_InputControl = "OffsetControl",
+            INPID_PreviewControl = "CrosshairControl",
+            INP_DefaultX = 0.5 + 0.08 * i,
+            INP_DefaultY = 0.35,
             PC_Visible = false,
             IC_Visible = false,
         })
@@ -482,6 +504,12 @@ function NotifyChanged(inp, param, time)
             InEscludi[i]:SetAttrs({ PC_Visible = on, IC_Visible = on })
         end
     end
+    for i = 1, N_PIU do
+        if inp == InPiuAttivo[i] then
+            local on = param.Value == 1
+            InPiu[i]:SetAttrs({ PC_Visible = on, IC_Visible = on })
+        end
+    end
     if inp == InAggiornaMS and param.Value == 1 then
         aggiorna_maskscope()
     end
@@ -520,6 +548,10 @@ function NotifyChanged(inp, param, time)
         for i = 1, N_ESCLUSI do
             pcall(function() local on = InEscludiAttivo[i]:GetSource(time).Value == 1
                 InEscludi[i]:SetAttrs({ PC_Visible = on, IC_Visible = on }) end)
+        end
+        for i = 1, N_PIU do
+            pcall(function() local on = InPiuAttivo[i]:GetSource(time).Value == 1
+                InPiu[i]:SetAttrs({ PC_Visible = on, IC_Visible = on }) end)
         end
         if not esiste(python_motore()) then
             print("[MaskScope] Motore non installato: esegui installa.bat")
@@ -621,6 +653,21 @@ local function punti_json(req)
         if InAttiva[i]:GetValue(req).Value == 1 then
             local p = InPersona[i]:GetValue(req)
             table.insert(punti, string.format('{"persona": %d, "x": %s, "y": %s, "label": 1}', i, num(p.X), num(p.Y)))
+        end
+    end
+    -- punti in piu': ognuno va alla persona attiva piu' vicina
+    for i = 1, N_PIU do
+        if InPiuAttivo[i]:GetValue(req).Value == 1 then
+            local q = InPiu[i]:GetValue(req)
+            local meglio, dist = nil, math.huge
+            for k = 1, N_PERSONE do
+                if InAttiva[k]:GetValue(req).Value == 1 then
+                    local p = InPersona[k]:GetValue(req)
+                    local d = (p.X - q.X) ^ 2 + (p.Y - q.Y) ^ 2
+                    if d < dist then meglio, dist = k, d end
+                end
+            end
+            table.insert(punti, string.format('{"persona": %d, "x": %s, "y": %s, "label": 1}', meglio or 1, num(q.X), num(q.Y)))
         end
     end
     for i = 1, N_ESCLUSI do
