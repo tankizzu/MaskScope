@@ -285,6 +285,11 @@ def main(percorso_lavoro):
         cv2.imwrite(os.path.join(uscita, "prova.png"), prova)
         if not contorni:
             print("ATTENZIONE: nessuna persona trovata sotto i mirini.")
+    try:
+        with open(os.path.join(uscita, "riepilogo.txt"), "w", encoding="utf-8") as f:
+            f.write(f"{n} fotogrammi, {riempiti} mancanti copiati dai vicini")
+    except Exception:
+        pass
     with open(os.path.join(uscita, "fatto.txt"), "w") as f:
         f.write(str(n))
     # i fotogrammi non servono piu': restano solo le maschere (il risultato)

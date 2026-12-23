@@ -17,7 +17,7 @@ Uso:
 Richiede l'installazione fatta con installa.bat (motore in %APPDATA%\MaskScope).
 --]]--
 
-VERSIONE = "1.8"
+VERSIONE = "1.9"
 
 FuRegisterClass("MaskScope", CT_Tool, {
     REGS_Name = "MaskScope",
@@ -648,7 +648,9 @@ end
 -- raccoglie il fotogramma corrente; quando ci sono tutti, avvia il motore
 -- nome del fotogramma come fa Rembg-Fuse: il numero finale e' il tempo del fotogramma,
 -- perche' DaVinci tratta il numero finale del nome come numero di sequenza
-local ESTENSIONI = { ".jpg", ".png", ".tif", ".ppm" }
+-- solo il salvataggio interno (PPM): su alcuni PC DaVinci scrive i file con il numero di
+-- fotogramma sbagliato, e i fotogrammi raccolti si mescolano
+local ESTENSIONI = { ".ppm" }
 local ULTIMO_ERRORE_SALVA = ""
 
 local function file_fotogramma(dir, t)
@@ -705,57 +707,10 @@ end
 local function salva_fotogramma(dir, t, req, src, s, e)
     local b = dir .. "_t" .. tostring(t)
     ULTIMO_ERRORE_SALVA = ""
-    local tentativi = { { ".jpg", req.Time }, { ".jpg", t }, { ".png", req.Time }, { ".tif", req.Time } }
-    for _, tt in ipairs(tentativi) do
-        local ok, err = pcall(function()
-            local c = Clip(b .. tt[1], true)
-            c:Open()
-            c:PutFrame(tt[2], src)
-            c:Close()
-        end)
-        if not ok then
-            log("Salvataggio " .. tt[1] .. " (tempo " .. tostring(tt[2]) .. "): " .. tostring(err))
-            if ULTIMO_ERRORE_SALVA == "" then ULTIMO_ERRORE_SALVA = tostring(err) end
-        end
-        if file_fotogramma(dir, t) then return true end
-    end
-    -- piano B: DaVinci non scrive il file, lo scrivo io
     local ok, err = pcall(salva_ppm, b .. ".ppm", src)
-    if ok and file_fotogramma(dir, t) then
-        if t == s then log("DaVinci non salva i fotogrammi: uso il salvataggio interno (PPM)") end
-        return true
-    end
-    log("Salvataggio interno PPM: " .. tostring(err))
-    ULTIMO_ERRORE_SALVA = ULTIMO_ERRORE_SALVA .. " / PPM: " .. tostring(err)
-    -- DaVinci ha scritto il file con un altro nome? Lo cerco e lo rinomino
-    if WINDOWS then
-        local cartella = dir:match("^(.*[\\/])") or ""
-        local nome_base = dir:sub(#cartella + 1)
-        local trovati = elenca_file(dir)
-        log("File presenti per questo lavoro: " .. table.concat(trovati, ", "))
-        local esc = nome_base:gsub("%p", "%%%0")
-        local mio = nome_base .. "_t" .. tostring(t)
-        local candidati = {}
-        for _, nome in ipairs(trovati) do
-            local est = nome:match("(%.%a+)$")
-            est = est and est:lower()
-            local num = tonumber(nome:match("^" .. esc .. "_t(%-?%d+)%.%a+$") or "")
-            local valido = num and num >= s and num <= e      -- nome giusto di un fotogramma della clip
-            if est and (est == ".jpg" or est == ".png" or est == ".tif") and not valido
-                and nome:sub(1, #mio) == mio then
-                table.insert(candidati, { nome = nome, est = est })
-            end
-        end
-        for i, c in ipairs(candidati) do
-            if i == 1 then
-                local ok = os.rename(cartella .. c.nome, b .. c.est)
-                log("Rinomino " .. c.nome .. " -> " .. nome_base .. "_t" .. t .. c.est .. ": " .. tostring(ok))
-            else
-                os.remove(cartella .. c.nome)   -- doppioni dello stesso fotogramma
-            end
-        end
-        if file_fotogramma(dir, t) then return true end
-    end
+    if ok and file_fotogramma(dir, t) then return true end
+    log("Salvataggio interno PPM del fotogramma " .. t .. ": " .. tostring(err))
+    ULTIMO_ERRORE_SALVA = "PPM: " .. tostring(err)
     return false
 end
 
@@ -974,8 +929,10 @@ process_vero = function(req)
     else                         -- persone su trasparente (premoltiplicato)
         out = src:ChannelOpOf("Multiply", m, tutti)
     end
-    InStato:SetSource(Text(modo == 3 and "Ritaglio fatto. Se vedi ancora lo sfondo premi Aggiorna anteprima." or
-        "CONTROLLO: la parte ROSSA e' quella che verra' tenuta, su tutta la clip (premi Play per guardarla). " ..
-        "Se va bene premi 3. Ritaglia. Se no correggi i mirini e rifai 1. Prova e 2. Segui."), 0, 0)
+    local riep = leggi_file(dir .. "_matte" .. SEP .. "riepilogo.txt")
+    riep = riep and (" [" .. riep .. "]") or ""
+    InStato:SetSource(Text(modo == 3 and ("Ritaglio fatto." .. riep .. " Se vedi ancora lo sfondo premi Aggiorna anteprima.") or
+        ("CONTROLLO: la parte ROSSA e' quella che verra' tenuta, su tutta la clip (premi Play per guardarla). " ..
+        "Se va bene premi 3. Ritaglia. Se no correggi i mirini e rifai 1. Prova e 2. Segui." .. riep)), 0, 0)
     OutImage:Set(req, out)
 end
