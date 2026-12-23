@@ -31,7 +31,10 @@ Dietro le quinte usa **SAM 2** di Meta (gratuito e open source), che l'installat
    persona trovata diventa **rossa** con il contorno giallo. Se non va bene, sposta i mirini o usa
    Escludi zona e premi di nuovo **1. Prova**.
 6b. Se la prova va bene, scegli **Qualità** e **Bordi** (Precisi = capelli e dettagli) e premi
-   **2. Ritaglia tutta la clip**.
+   **2. Segui su tutta la clip**: la clip parte da sola dall'inizio (se non parte, premi Play) e
+   MaskScope raccoglie i fotogrammi; poi calcola. Alla fine la persona è **rossa su tutta la clip**:
+   premi Play e controlla.
+6c. Se il controllo va bene premi **3. Ritaglia**: il ritaglio è immediato.
 7. Premi **Play** (barra spaziatrice) e lascia scorrere la clip **fino alla fine**: MaskScope raccoglie
    i fotogrammi mentre scorrono. Nel riquadro **Stato** vedi il conteggio (es. "Raccolgo i fotogrammi: 40/120").
    Arrivato in fondo parte da solo, anche se DaVinci ha saltato qualche fotogramma.
@@ -48,7 +51,7 @@ Nel menu **Uscita** del nodo puoi scegliere anche:
 - **Solo maschera** (bianco/nero), per usarla in altri nodi;
 - **Sfondo senza le persone**, per lavorare solo sullo sfondo.
 
-Per correggere: sposta i mirini (anche su un altro fotogramma) e premi di nuovo **1. Prova** e poi **2. Ritaglia tutta la clip**.
+Per correggere: sposta i mirini (anche su un altro fotogramma) e premi di nuovo **1. Prova**, **2. Segui** e **3. Ritaglia**.
 Per bordi più morbidi o più stretti cambia **Bordi** o **Allarga / restringi** e ricalcola.
 
 ## Aggiornare MaskScope

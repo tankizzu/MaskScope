@@ -10,12 +10,14 @@ Uso:
   4. Spunta le persone che vuoi e metti i loro mirini sul BUSTO di ognuna, nel visore.
      (Facoltativo: "Escludi zona" su cio' che non deve essere preso.)
   5. Premi "1. Prova sul fotogramma": dopo qualche secondo la persona trovata diventa ROSSA.
-  6. Se va bene premi "2. Ritaglia tutta la clip" e poi PLAY fino alla fine della clip.
+  6. Se va bene premi "2. Segui su tutta la clip": la clip scorre e la persona diventa rossa
+     su tutti i fotogrammi. Controlla il risultato.
+  7. Premi "3. Ritaglia": il ritaglio e' immediato.
 
 Richiede l'installazione fatta con installa.bat (motore in %APPDATA%\MaskScope).
 --]]--
 
-VERSIONE = "1.7"
+VERSIONE = "1.8"
 
 FuRegisterClass("MaskScope", CT_Tool, {
     REGS_Name = "MaskScope",
@@ -228,7 +230,15 @@ function Create()
         INP_DoNotifyChanged = true,
     })
 
-    InCalcola = self:AddInput("2. Ritaglia tutta la clip", "Calcola", {
+    InCalcola = self:AddInput("2. Segui su tutta la clip", "Calcola", {
+        LINKID_DataType = "Number",
+        INPID_InputControl = "ButtonControl",
+        INP_External = false,
+        INP_Passive = true,
+        INP_DoNotifyChanged = true,
+    })
+
+    InRitaglia = self:AddInput("3. Ritaglia", "Ritaglia", {
         LINKID_DataType = "Number",
         INPID_InputControl = "ButtonControl",
         INP_External = false,
@@ -365,6 +375,37 @@ function aggiorna_maskscope()
     end
 end
 
+-- Play / Stop della composizione: DaVinci gratuito puo' non permetterlo ai nodi, provo piu' strade
+local function comp_candidati()
+    local lista = {}
+    local function prova(f) local ok, c = pcall(f) if ok and c then table.insert(lista, c) end end
+    prova(function() return self.Comp end)
+    prova(function() return fusion:GetCurrentComp() end)
+    prova(function() return comp end)
+    prova(function() return bmd.scriptapp("Fusion"):GetCurrentComp() end)
+    return lista
+end
+
+local function avvia_play(da)
+    for i, c in ipairs(comp_candidati()) do
+        if da then pcall(function() c.CurrentTime = da end) end
+        local ok = pcall(function() c:Play() end)
+        if ok then
+            log("Play automatico riuscito (strada " .. i .. ")")
+            return true
+        end
+    end
+    log("Play automatico non disponibile")
+    return false
+end
+
+local function ferma_play()
+    for _, c in ipairs(comp_candidati()) do
+        if pcall(function() c:Stop() end) then return true end
+    end
+    return false
+end
+
 function NotifyChanged(inp, param, time)
     if not param then return end
     for i = 1, N_PERSONE do
@@ -435,7 +476,23 @@ function NotifyChanged(inp, param, time)
             scrivi_file(cartella_lavoro(id) .. "_vecchio.txt", cartella_lavoro(vecchio))
         end
         InLavoro:SetSource(Text(id), 0, 0)
-        InStato:SetSource(Text("Ora premi PLAY e lascia scorrere la clip fino alla fine: MaskScope raccoglie i fotogrammi."), 0, 0)
+        local ok_p, primo = pcall(function() return InPrimo:GetSource(time).Value end)
+        if not ok_p then primo = nil end
+        local da = (primo and primo >= 0) and primo or s
+        if avvia_play(da) then
+            InStato:SetSource(Text("Raccolgo i fotogrammi: lascia scorrere la clip fino alla fine..."), 0, 0)
+        else
+            InStato:SetSource(Text("Ora premi PLAY e lascia scorrere la clip fino alla fine: MaskScope raccoglie i fotogrammi."), 0, 0)
+        end
+    end
+    if inp == InRitaglia and param.Value == 1 then
+        local id = InLavoro:GetSource(time).Value or ""
+        if id == "" or not esiste(cartella_lavoro(id) .. "_matte" .. SEP .. "fatto.txt") then
+            InStato:SetSource(Text("Prima premi 2. Segui su tutta la clip e aspetta che finisca."), 0, 0)
+        else
+            InModo:SetSource(Number(3), 0, 0)
+            InVersione:SetSource(Number(os.time()), 0, 0)
+        end
     end
 end
 
@@ -518,6 +575,7 @@ end
 
 -- lancia il motore SAM 2 in una finestra con l'avanzamento, e aspetta
 local function avvia_motore(req, dir, s, tot, src, anteprima)
+    if not anteprima then pcall(ferma_play) end
     local frames = dir .. "_t"          -- fotogrammi salvati da DaVinci: <prefisso><tempo>.jpg
     local uscita = dir .. "_matte"      -- creata dal motore
     local chiave = math.floor(InChiave:GetValue(req).Value + 0.5)
@@ -784,6 +842,32 @@ function Process(req)
     end
 end
 
+-- persona colorata di rosso: src*(1-0.5m) + rosso*0.5m; se DaVinci non accetta le operazioni
+-- per canale, ripiego: sfondo scurito e persona chiara (solo operazioni gia' collaudate)
+local function colora_rosso(src, m)
+    local tutti = { R = "fg.R", G = "fg.R", B = "fg.R", A = "fg.R" }
+    local ok, out = pcall(function()
+        local meta = Image({ IMG_Like = m })
+        meta:Fill(Pixel({ R = 0.5, G = 0.5, B = 0.5, A = 0.5 }))
+        local m5 = meta:ChannelOpOf("Multiply", m, tutti)                 -- 0.5*m
+        local bianco = Image({ IMG_Like = m })
+        bianco:Fill(Pixel({ R = 1, G = 1, B = 1, A = 1 }))
+        local inv = bianco:ChannelOpOf("Subtract", m5, tutti)             -- 1-0.5*m
+        local base = src:ChannelOpOf("Multiply", inv, { R = "fg.R", G = "fg.R", B = "fg.R" })
+        return base:ChannelOpOf("Add", m5, { R = "fg.R" })                 -- + rosso
+    end)
+    if ok and out then return out end
+    log("Colore rosso non disponibile (" .. tostring(out) .. "), scurisco lo sfondo")
+    local bianco = Image({ IMG_Like = m })
+    bianco:Fill(Pixel({ R = 1, G = 1, B = 1, A = 1 }))
+    local grigio = Image({ IMG_Like = m })
+    grigio:Fill(Pixel({ R = 0.65, G = 0.65, B = 0.65, A = 0.65 }))
+    local inv = bianco:ChannelOpOf("Subtract", m, tutti)                  -- 1-m
+    local scuro = grigio:ChannelOpOf("Multiply", inv, tutti)              -- 0.65*(1-m)
+    local f = bianco:ChannelOpOf("Subtract", scuro, tutti)                -- 1-0.65*(1-m)
+    return src:ChannelOpOf("Multiply", f, tutti)
+end
+
 local function process_prova(req, src)
     local id = InProvaId:GetValue(req).Value or ""
     local dir = cartella_lavoro(id)
@@ -813,7 +897,7 @@ local function process_prova(req, src)
     end
     local img = carica_matte(dir .. "_matte" .. SEP .. "prova.png")
     if not img then OutImage:Set(req, src) return end
-    InStato:SetSource(Text("PROVA: la parte ROSSA e' quella che verra' tenuta. Se va bene premi 2. Ritaglia tutta la clip. " ..
+    InStato:SetSource(Text("PROVA: la parte ROSSA e' quella che verra' tenuta. Se va bene premi 2. Segui su tutta la clip. " ..
         "Se no sposta i mirini (sul busto), aggiungi persone o usa Escludi zona, e premi di nuovo 1. Prova."), 0, 0)
     OutImage:Set(req, img)
 end
@@ -841,7 +925,7 @@ process_vero = function(req)
         if esiste(dir .. "_fallito") then
             local err = leggi_file(dir .. "_errore_motore")
             InStato:SetSource(Text(err and ("ERRORE motore: " .. err)
-                or "Calcolo non riuscito o annullato. Premi di nuovo 2. Ritaglia tutta la clip."), 0, 0)
+                or "Calcolo non riuscito o annullato. Premi di nuovo 2. Segui su tutta la clip."), 0, 0)
             OutImage:Set(req, src)
             return
         end
@@ -861,7 +945,7 @@ process_vero = function(req)
         OutImage:Set(req, src)
         return
     end
-    InStato:SetSource(Text("Fatto. Se vedi ancora lo sfondo premi Aggiorna anteprima. Per rifare: sposta i mirini e premi 2. Ritaglia tutta la clip."), 0, 0)
+    local modo = InModo:GetValue(req).Value
 
     -- adatta la maschera alla dimensione dell'immagine (es. proxy)
     if m.Width ~= src.Width or m.Height ~= src.Height then
@@ -875,7 +959,12 @@ process_vero = function(req)
     local tutti = { R = "fg.R", G = "fg.R", B = "fg.R", A = "fg.R" }
     local uscita = InUscita:GetValue(req).Value
     local out
-    if uscita == 1 then          -- solo maschera
+    if modo ~= 3 then
+        -- fase 2: controllo, persona colorata di rosso su tutta la clip
+        InStato:SetSource(Text("CONTROLLO: la parte ROSSA e' quella che verra' tenuta, su tutta la clip (premi Play per guardarla). " ..
+            "Se va bene premi 3. Ritaglia. Se no correggi i mirini e rifai 1. Prova e 2. Segui."), 0, 0)
+        out = colora_rosso(src, m)
+    elseif uscita == 1 then          -- solo maschera
         out = m:ChannelOpOf("Copy", m, tutti)
     elseif uscita == 2 then      -- sfondo senza persone
         local bianco = Image({ IMG_Like = m })
@@ -885,5 +974,8 @@ process_vero = function(req)
     else                         -- persone su trasparente (premoltiplicato)
         out = src:ChannelOpOf("Multiply", m, tutti)
     end
+    InStato:SetSource(Text(modo == 3 and "Ritaglio fatto. Se vedi ancora lo sfondo premi Aggiorna anteprima." or
+        "CONTROLLO: la parte ROSSA e' quella che verra' tenuta, su tutta la clip (premi Play per guardarla). " ..
+        "Se va bene premi 3. Ritaglia. Se no correggi i mirini e rifai 1. Prova e 2. Segui."), 0, 0)
     OutImage:Set(req, out)
 end
