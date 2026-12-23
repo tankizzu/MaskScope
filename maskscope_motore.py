@@ -375,6 +375,9 @@ def main(percorso_lavoro):
     chiave = max(0, min(n - 1, int(job["chiave"])))
     h, w = cv2.imread(os.path.join(cartella, nomi[0])).shape[:2]
     _SCHERMATA["misura"] = (int(job.get("larghezza") or w), int(job.get("altezza") or h))
+    rilev = int(job.get("rilevamento", 1))
+    soglia = {0: 0.0, 1: -1.0, 2: -2.5}.get(rilev, -1.0)
+    print(f"Rilevamento: {['stretto', 'generoso', 'molto generoso'][max(0, min(2, rilev))]} (soglia {soglia})")
     imp = {"bordi": job.get("bordi", "precisi"), "allarga": int(job.get("allarga", 0)),
            "pulizia": bool(job.get("pulizia", True))}
 
@@ -444,7 +447,8 @@ def main(percorso_lavoro):
                     points=punti_np, labels=etichette)
 
         def salva(f, logits):
-            m = (logits > 0).any(dim=0).cpu().numpy().squeeze()   # unione di tutte le persone
+            # soglia piu' bassa = l'IA tiene anche le parti di cui e' meno sicura (mani mosse, dita)
+            m = (logits > soglia).any(dim=0).cpu().numpy().squeeze()   # unione di tutte le persone
             maschere[f] = np.packbits(m)
 
         def avanza(f):
@@ -484,6 +488,31 @@ def main(percorso_lavoro):
         cv2.imwrite(os.path.join(os.path.dirname(os.path.abspath(__file__)), "controllo.jpg"), img)
     except Exception as e:
         print("Immagine di controllo non creata:", e)
+
+    # pezzi che spariscono per un fotogramma (mano mossa, sfocatura): se ci sono nel fotogramma
+    # prima e in quello dopo, e sono attaccati alla persona, li rimetto
+    if rilev >= 1 and n >= 3:
+        r = max(3, int(0.02 * max(h, w)))
+        k_vic = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1,) * 2)
+        apri = lambda f: (np.unpackbits(maschere[f], count=h * w).reshape(h, w).astype(bool)
+                          if f in maschere else None)
+        recuperati = 0
+        prima, cur = apri(0), apri(1)            # tre fotogrammi alla volta: poca memoria
+        for f in range(1, n - 1):
+            dopo = apri(f + 1)
+            if prima is not None and cur is not None and dopo is not None and cur.any():
+                vicino = cv2.dilate(cur.astype(np.uint8), k_vic).astype(bool)
+                # pezzi presenti prima e dopo ma non ora: rimetto quelli interi che toccano la persona
+                cand = (prima & dopo & ~cur).astype(np.uint8)
+                nc, lab = cv2.connectedComponents(cand, connectivity=8)
+                tocca = np.unique(lab[vicino & (cand > 0)])
+                manca = np.isin(lab, tocca[tocca > 0])
+                if manca.sum() > 0.0002 * h * w:
+                    maschere[f] = np.packbits(cur | manca)
+                    recuperati += 1
+            prima, cur = cur, dopo               # il confronto usa sempre le maschere originali
+        if recuperati:
+            print(f"Pezzi recuperati dai fotogrammi vicini in {recuperati} fotogrammi")
 
     progresso(76, "Rifinisco i bordi")
     vuota = np.zeros(h * w, np.uint8)

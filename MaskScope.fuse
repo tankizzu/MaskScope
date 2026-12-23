@@ -17,7 +17,7 @@ Uso:
 Richiede l'installazione fatta con installa.bat (motore in %APPDATA%\MaskScope).
 --]]--
 
-VERSIONE = "3.0"
+VERSIONE = "3.1"
 
 FuRegisterClass("MaskScope", CT_Tool, {
     REGS_Name = "MaskScope",
@@ -170,10 +170,9 @@ function Create()
             LINKID_DataType = "Point",
             INPID_InputControl = "OffsetControl",
             INPID_PreviewControl = "CrosshairControl",
-            -- persona 1 al centro; 2-4 in colonna in alto a destra, pronte da trascinare
-            INP_DefaultX = (i == 1) and 0.5 or 0.94,
-            INP_DefaultY = (i == 1) and 0.55 or (0.94 - 0.08 * (i - 2)),
-            PC_Visible = true,
+            INP_DefaultX = 0.3 + 0.13 * (i - 1),
+            INP_DefaultY = 0.55,
+            PC_Visible = (i == 1),
             IC_Visible = (i == 1),
         })
     end
@@ -192,10 +191,9 @@ function Create()
             LINKID_DataType = "Point",
             INPID_InputControl = "OffsetControl",
             INPID_PreviewControl = "CrosshairControl",
-            -- escludi: colonna in basso a sinistra
-            INP_DefaultX = 0.06,
-            INP_DefaultY = 0.06 + 0.08 * (i - 1),
-            PC_Visible = true,
+            INP_DefaultX = 0.1,
+            INP_DefaultY = 0.1 + 0.1 * i,
+            PC_Visible = false,
             IC_Visible = false,
         })
     end
@@ -214,10 +212,9 @@ function Create()
             LINKID_DataType = "Point",
             INPID_InputControl = "OffsetControl",
             INPID_PreviewControl = "CrosshairControl",
-            -- aggiungi punto: colonna in basso a destra
-            INP_DefaultX = 0.94,
-            INP_DefaultY = 0.06 + 0.08 * (i - 1),
-            PC_Visible = true,
+            INP_DefaultX = 0.5 + 0.08 * i,
+            INP_DefaultY = 0.35,
+            PC_Visible = false,
             IC_Visible = false,
         })
     end
@@ -243,6 +240,17 @@ function Create()
         { CCS_AddString = "Normale (1024 px, veloce)" },
         { CCS_AddString = "Doppia (2048 px, bordi piu' precisi)" },
         { CCS_AddString = "Piena (come il video, la piu' lenta)" },
+    })
+
+    InRilevamento = self:AddInput("Rilevamento", "Rilevamento", {
+        LINKID_DataType = "Number",
+        INPID_InputControl = "ComboControl",
+        INP_Integer = true,
+        INP_Default = 1,
+        INP_External = false,
+        { CCS_AddString = "Stretto (solo le parti sicure)" },
+        { CCS_AddString = "Generoso (anche mani mosse, dita, bordi sfocati)" },
+        { CCS_AddString = "Molto generoso (se mancano ancora pezzi)" },
     })
 
     InBordi = self:AddInput("Bordi", "Bordi", {
@@ -509,19 +517,19 @@ function NotifyChanged(inp, param, time)
     for i = 1, N_PERSONE do
         if inp == InAttiva[i] then
             local on = param.Value == 1
-            InPersona[i]:SetAttrs({ IC_Visible = on })
+            InPersona[i]:SetAttrs({ PC_Visible = on, IC_Visible = on })
         end
     end
     for i = 1, N_ESCLUSI do
         if inp == InEscludiAttivo[i] then
             local on = param.Value == 1
-            InEscludi[i]:SetAttrs({ IC_Visible = on })
+            InEscludi[i]:SetAttrs({ PC_Visible = on, IC_Visible = on })
         end
     end
     for i = 1, N_PIU do
         if inp == InPiuAttivo[i] then
             local on = param.Value == 1
-            InPiu[i]:SetAttrs({ IC_Visible = on })
+            InPiu[i]:SetAttrs({ PC_Visible = on, IC_Visible = on })
         end
     end
     if inp == InAggiornaMS and param.Value == 1 then
@@ -557,15 +565,15 @@ function NotifyChanged(inp, param, time)
         -- mirini visibili solo per le caselle spuntate
         for i = 1, N_PERSONE do
             pcall(function() local on = InAttiva[i]:GetSource(time).Value == 1
-                InPersona[i]:SetAttrs({ IC_Visible = on }) end)
+                InPersona[i]:SetAttrs({ PC_Visible = on, IC_Visible = on }) end)
         end
         for i = 1, N_ESCLUSI do
             pcall(function() local on = InEscludiAttivo[i]:GetSource(time).Value == 1
-                InEscludi[i]:SetAttrs({ IC_Visible = on }) end)
+                InEscludi[i]:SetAttrs({ PC_Visible = on, IC_Visible = on }) end)
         end
         for i = 1, N_PIU do
             pcall(function() local on = InPiuAttivo[i]:GetSource(time).Value == 1
-                InPiu[i]:SetAttrs({ IC_Visible = on }) end)
+                InPiu[i]:SetAttrs({ PC_Visible = on, IC_Visible = on }) end)
         end
         if not esiste(python_motore()) then
             print("[MaskScope] Motore non installato: esegui installa.bat")
@@ -785,6 +793,7 @@ local function avvia_motore(req, dir, s, tot, src, anteprima)
         '"modello": ' .. json_str(q) .. ", " ..
         '"bordi": ' .. json_str(b) .. ", " ..
         '"allarga": ' .. math.floor(InAllarga:GetValue(req).Value) .. ", " ..
+        '"rilevamento": ' .. tostring(math.floor(InRilevamento:GetValue(req).Value + 0.5)) .. ", " ..
         '"pulizia": ' .. ((InPulizia:GetValue(req).Value == 1) and "true" or "false") .. "}")
 
     os.remove(dir .. "_errore.txt")
@@ -1006,16 +1015,15 @@ end
 
 local process_vero
 
--- i mirini nel visore restano SEMPRE visibili: nella pagina Edit DaVinci nasconde un mirino ma
--- poi non lo rimostra piu'. Le caselle spuntate decidono solo quali mirini contano e quali
--- righe compaiono nell'Inspector (controllato a ogni disegno).
+-- mirini visibili secondo le caselle spuntate: controllato a ogni disegno, cosi' riappaiono
+-- anche se DaVinci ha perso lo stato (riapertura del progetto, aggiornamento, pagina Edit)
 MIRINI_VISTI = MIRINI_VISTI or {}
 local function sistema_mirini(req)
     local function uno(chiave, casella, mirino)
         local ok, v = pcall(function() return casella:GetValue(req).Value == 1 end)
         if ok and MIRINI_VISTI[chiave] ~= v then
             MIRINI_VISTI[chiave] = v
-            pcall(function() mirino:SetAttrs({ IC_Visible = v }) end)
+            pcall(function() mirino:SetAttrs({ PC_Visible = v, IC_Visible = v }) end)
         end
     end
     for i = 1, N_PERSONE do uno("p" .. i, InAttiva[i], InPersona[i]) end

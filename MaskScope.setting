@@ -122,49 +122,53 @@
 				},
 				Input29 = InstanceInput {
 					SourceOp = "MaskScope1",
-					Source = "Bordi",
+					Source = "Rilevamento",
 				},
 				Input30 = InstanceInput {
 					SourceOp = "MaskScope1",
-					Source = "Allarga",
+					Source = "Bordi",
 				},
 				Input31 = InstanceInput {
 					SourceOp = "MaskScope1",
-					Source = "Pulizia",
+					Source = "Allarga",
 				},
 				Input32 = InstanceInput {
 					SourceOp = "MaskScope1",
-					Source = "Prova",
+					Source = "Pulizia",
 				},
 				Input33 = InstanceInput {
 					SourceOp = "MaskScope1",
-					Source = "Calcola",
+					Source = "Prova",
 				},
 				Input34 = InstanceInput {
 					SourceOp = "MaskScope1",
-					Source = "Ritaglia",
+					Source = "Calcola",
 				},
 				Input35 = InstanceInput {
 					SourceOp = "MaskScope1",
-					Source = "Uscita",
+					Source = "Ritaglia",
 				},
 				Input36 = InstanceInput {
 					SourceOp = "MaskScope1",
-					Source = "Primo",
+					Source = "Uscita",
 				},
 				Input37 = InstanceInput {
 					SourceOp = "MaskScope1",
-					Source = "Ultimo",
+					Source = "Primo",
 				},
 				Input38 = InstanceInput {
 					SourceOp = "MaskScope1",
-					Source = "ForzaBtn",
+					Source = "Ultimo",
 				},
 				Input39 = InstanceInput {
 					SourceOp = "MaskScope1",
-					Source = "Aggiorna",
+					Source = "ForzaBtn",
 				},
 				Input40 = InstanceInput {
+					SourceOp = "MaskScope1",
+					Source = "Aggiorna",
+				},
+				Input41 = InstanceInput {
 					SourceOp = "MaskScope1",
 					Source = "AggiornaMS",
 				},
