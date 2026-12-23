@@ -15,7 +15,7 @@ Uso:
 Richiede l'installazione fatta con installa.bat (motore in %APPDATA%\MaskScope).
 --]]--
 
-VERSIONE = "1.3"
+VERSIONE = "1.4"
 
 FuRegisterClass("MaskScope", CT_Tool, {
     REGS_Name = "MaskScope",
@@ -360,6 +360,15 @@ function NotifyChanged(inp, param, time)
         InVersione:SetSource(Number(os.time()), 0, 0)
     end
     if inp == InCalcola and param.Value == 1 then
+        -- mirini visibili solo per le caselle spuntate
+        for i = 1, N_PERSONE do
+            pcall(function() local on = InAttiva[i]:GetSource(time).Value == 1
+                InPersona[i]:SetAttrs({ PC_Visible = on, IC_Visible = on }) end)
+        end
+        for i = 1, N_ESCLUSI do
+            pcall(function() local on = InEscludiAttivo[i]:GetSource(time).Value == 1
+                InEscludi[i]:SetAttrs({ PC_Visible = on, IC_Visible = on }) end)
+        end
         if not esiste(python_motore()) then
             print("[MaskScope] Motore non installato: esegui installa.bat")
             InStato:SetSource(Text("Motore non installato: esegui prima installa.bat"), 0, 0)
@@ -466,7 +475,7 @@ local function scrivi_file(p, t)
 end
 
 -- lancia il motore SAM 2 in una finestra con l'avanzamento, e aspetta
-local function avvia_motore(req, dir, s, tot)
+local function avvia_motore(req, dir, s, tot, src)
     local frames = dir .. "_t"          -- fotogrammi salvati da DaVinci: <prefisso><tempo>.jpg
     local uscita = dir .. "_matte"      -- creata dal motore
     local chiave = math.floor(InChiave:GetValue(req).Value + 0.5)
@@ -476,6 +485,8 @@ local function avvia_motore(req, dir, s, tot)
     scrivi_file(dir .. "_lavoro.json", "{" ..
         '"prefisso": ' .. json_str(frames) .. ", " ..
         '"inizio": ' .. s .. ", " ..
+        '"larghezza": ' .. math.floor(src.Width) .. ", " ..
+        '"altezza": ' .. math.floor(src.Height) .. ", " ..
         '"cartella": ' .. json_str(dir .. "_frames") .. ", " ..
         '"uscita": ' .. json_str(uscita) .. ", " ..
         '"chiave": ' .. (chiave - s) .. ", " ..
@@ -700,7 +711,7 @@ local function raccogli(req, dir, src)
     end
     log("Fotogrammi raccolti: " .. presenti .. "/" .. tot ..
         (forza and " (avvio forzato)" or (presenti < tot and " (arrivato in fondo alla clip)" or "")))
-    avvia_motore(req, dir, s, tot)
+    avvia_motore(req, dir, s, tot, src)
     return true
 end
 

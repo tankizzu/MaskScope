@@ -148,12 +148,34 @@ def main(percorso_lavoro):
                 print(f"\r  {len(maschere)}/{n}", end="", flush=True)
         print()
 
+    # misura vera del video (i fotogrammi possono essere stati rimpiccioliti)
+    W, H = int(job.get("larghezza") or w), int(job.get("altezza") or h)
+    print(f"Punti (pixel): {[(o, [(round(x), round(y), l) for x, y, l in p]) for o, p in punti.items()]}")
+    if (W, H) != (w, h):
+        print(f"Maschere ingrandite da {w}x{h} a {W}x{H}")
+
+    # immagine di controllo: fotogramma chiave, maschera in rosso, mirini
+    try:
+        img = cv2.imread(os.path.join(cartella, nomi[chiave]))
+        if chiave in maschere:
+            mk = np.unpackbits(maschere[chiave], count=h * w).reshape(h, w).astype(bool)
+            img[mk] = (0.5 * img[mk] + 0.5 * np.array([0, 0, 255])).astype(np.uint8)
+        for o, pts in punti.items():
+            for x, y, l in pts:
+                c = (0, 255, 0) if l == 1 else (255, 0, 0)
+                cv2.drawMarker(img, (int(x), int(y)), c, cv2.MARKER_CROSS, max(20, w // 30), 3)
+        cv2.imwrite(os.path.join(os.path.dirname(os.path.abspath(__file__)), "controllo.jpg"), img)
+    except Exception as e:
+        print("Immagine di controllo non creata:", e)
+
     print("Rifinisco i bordi...")
     vuota = np.zeros(h * w, np.uint8)
     for i, nome in enumerate(nomi):
         img = cv2.imread(os.path.join(cartella, nome))
         m = np.unpackbits(maschere[i], count=h * w) if i in maschere else vuota
         alpha = s.rifinisci(m.reshape(h, w).astype(bool), img, imp)
+        if (W, H) != (w, h):
+            alpha = cv2.resize(alpha, (W, H), interpolation=cv2.INTER_LINEAR)
         cv2.imwrite(os.path.join(uscita, f"m_{int(os.path.splitext(nome)[0]):05d}.png"), alpha)
         print(f"\r  {i + 1}/{n}", end="", flush=True)
     print()
