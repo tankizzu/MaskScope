@@ -17,7 +17,7 @@ Uso:
 Richiede l'installazione fatta con installa.bat (motore in %APPDATA%\MaskScope).
 --]]--
 
-VERSIONE = "2.1"
+VERSIONE = "2.2"
 
 FuRegisterClass("MaskScope", CT_Tool, {
     REGS_Name = "MaskScope",
@@ -130,6 +130,13 @@ function Create()
         INP_Required = true,
     })
 
+    -- maschera disegnata a mano (Polygon, B-Spline, Paint...) sul fotogramma di partenza
+    InGuida = self:AddInput("Maschera disegnata", "Guida", {
+        LINKID_DataType = "Image",
+        LINK_Main = 2,
+        INP_Required = false,
+    })
+
     InInfo = self:AddInput("MaskScope versione " .. VERSIONE, "Info", {
         LINKID_DataType = "Text",
         INPID_InputControl = "LabelControl",
@@ -228,6 +235,16 @@ function Create()
         INP_Integer = true,
         INP_Default = 1,
         INP_External = false,
+    })
+
+    InGuidaModo = self:AddInput("Maschera disegnata", "GuidaModo", {
+        LINKID_DataType = "Number",
+        INPID_InputControl = "ComboControl",
+        INP_Integer = true,
+        INP_Default = 0,
+        INP_External = false,
+        { CCS_AddString = "Rifinita dall'IA (basta un disegno approssimativo)" },
+        { CCS_AddString = "Esattamente come disegnata" },
     })
 
     InProva = self:AddInput("1. Prova sul fotogramma", "Prova", {
@@ -657,6 +674,8 @@ local function avvia_motore(req, dir, s, tot, src, anteprima)
         '"cartella": ' .. json_str(dir .. "_frames") .. ", " ..
         '"uscita": ' .. json_str(uscita) .. ", " ..
         '"vecchio": ' .. json_str(leggi_file(dir .. "_vecchio.txt") or "") .. ", " ..
+        '"guida": ' .. json_str(esiste(dir .. "_guida.ppm") and (dir .. "_guida.ppm") or "") .. ", " ..
+        '"guida_modo": ' .. json_str(InGuidaModo:GetValue(req).Value == 1 and "esatta" or "ia") .. ", " ..
         '"chiave": ' .. (chiave - s) .. ", " ..
         '"totale": ' .. tot .. ", " ..
         '"punti": ' .. punti .. ", " ..
@@ -717,7 +736,7 @@ end
 
 -- piano B: scrivo io il fotogramma (formato PPM), leggendo i pixel uno a uno.
 -- Lo rimpicciolisco a massimo 1024 di larghezza: SAM 2 lavora comunque a 1024.
-local function salva_ppm(percorso, img)
+local function salva_ppm(percorso, img, maschera)
     local W, H = img.Width, img.Height
     if not W or not H or W < 1 or H < 1 then error("immagine vuota", 0) end
     local passo = math.max(1, math.ceil(W / 1024))
@@ -733,6 +752,9 @@ local function salva_ppm(percorso, img)
         for col = 0, w - 1 do
             img:GetPixel(col * passo, y, p)
             local r, g, bl = p.R or 0, p.G or 0, p.B or 0
+            if maschera then   -- rosso = alfa, verde = luminosita', blu = 0
+                r, g, bl = p.A or 0, 0.3 * r + 0.59 * g + 0.11 * bl, 0
+            end
             r = r < 0 and 0 or (r > 1 and 1 or r)
             g = g < 0 and 0 or (g > 1 and 1 or g)
             bl = bl < 0 and 0 or (bl > 1 and 1 or bl)
@@ -746,6 +768,16 @@ local function salva_ppm(percorso, img)
     f:close()
     os.remove(percorso)
     assert(os.rename(tmp, percorso))
+end
+
+-- salva la maschera disegnata (se collegata) del fotogramma corrente
+local function salva_guida(dir, req)
+    os.remove(dir .. "_guida.ppm")
+    local ok, g = pcall(function() return InGuida:GetValue(req) end)
+    if not ok or not g then return false end
+    local ok2, err = pcall(salva_ppm, dir .. "_guida.ppm", g, true)
+    log(ok2 and "Maschera disegnata salvata" or ("Maschera disegnata non salvata: " .. tostring(err)))
+    return ok2
 end
 
 local function salva_fotogramma(dir, t, req, src, s, e)
@@ -782,6 +814,7 @@ local function raccogli(req, dir, src)
     local chiave = math.floor(InChiave:GetValue(req).Value + 0.5)
     if t == chiave and not esiste(dir .. "_punti.json") then
         scrivi_file(dir .. "_punti.json", punti_json(req))
+        salva_guida(dir, req)
         log("Mirini letti sul fotogramma " .. t)
     end
     if t >= s and t <= e and not file_fotogramma(dir, t) then
@@ -894,6 +927,7 @@ local function process_prova(req, src)
             return
         end
         scrivi_file(dir .. "_punti.json", punti_json(req))
+        salva_guida(dir, req)
         scrivi_file(dir .. "_inizio.txt", tostring(t))
         if not salva_fotogramma(dir, t, req, src, t, t) then
             error("Non riesco a salvare il fotogramma [motivo: " .. ULTIMO_ERRORE_SALVA .. "]", 0)

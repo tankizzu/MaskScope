@@ -43,6 +43,29 @@ Dietro le quinte usa **SAM 2** di Meta (gratuito e open source), che l'installat
    La prima volta il motore carica l'intelligenza artificiale (qualche secondo in più); poi resta
    pronto in sottofondo per 30 minuti, così le prove successive sono molto più veloci.
 
+## Selezione a mano (disegnare la persona)
+
+Se i mirini non bastano, puoi **disegnare tu** la persona sul fotogramma di partenza, con gli
+strumenti di Fusion: MaskScope usa il disegno come base e lo segue su tutta la clip.
+
+1. Vai sul fotogramma in cui le persone si vedono bene.
+2. Nella barra degli strumenti di Fusion (sopra l'area dei nodi) clicca **Polygon** (oppure
+   Shift+Spazio e cerca "Polygon"). Con il nodo Polygon selezionato, nel visore **clicca pochi punti
+   attorno alla persona** e chiudi la forma cliccando di nuovo sul primo punto.
+   Va bene anche approssimativo. Per le curve morbide usa **B-Spline** al posto di Polygon.
+3. **Collega** il disegno: trascina l'uscita del nodo Polygon (il quadratino a destra) sul secondo
+   ingresso del nodo MaskScope, quello chiamato **Maschera disegnata**.
+4. In MaskScope scegli come usarlo nel menu **Maschera disegnata**:
+   - **Rifinita dall'IA**: l'intelligenza artificiale aggancia il disegno ai bordi veri (consigliato);
+   - **Esattamente come disegnata**: usa la tua forma così com'è.
+5. Premi **1. Prova sul fotogramma**, poi **2. Segui** e **3. Ritaglia** come sempre.
+
+Più persone: disegna una forma per ognuna (un Polygon per persona, collegando il secondo Polygon
+all'ingresso maschera del primo), oppure disegnane una e usa i mirini per le altre.
+I mirini **Escludi zona** funzionano anche con il disegno: aiutano a togliere quello che non va.
+Se la forma risulta deformata (video verticale), nel nodo Polygon, scheda **Image**, imposta la
+stessa larghezza e altezza della clip.
+
 Nel menu **Uscita** del nodo puoi scegliere anche:
 - **Solo maschera** (bianco/nero), per usarla in altri nodi;
 - **Sfondo senza le persone**, per lavorare solo sullo sfondo.

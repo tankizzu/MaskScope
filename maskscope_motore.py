@@ -237,6 +237,74 @@ def scegli_maschera(ip, punti_np, etichette, h, w):
     return masks[k]
 
 
+def leggi_guida(percorso, h, w):
+    """Maschera disegnata in DaVinci (Polygon, B-Spline, Paint...) salvata dal nodo come PPM:
+    rosso = canale alfa, verde = luminosita'. Restituisce una maschera booleana h x w o None."""
+    import cv2
+    import numpy as np
+    if not percorso or not os.path.exists(percorso):
+        return None
+    img = cv2.imread(percorso, cv2.IMREAD_COLOR)
+    if img is None:
+        return None
+    img = cv2.resize(img, (w, h), interpolation=cv2.INTER_LINEAR)
+    alfa, luce = img[..., 2], img[..., 1]
+    canale = alfa if (alfa.min() < 128 <= alfa.max()) else luce
+    m = canale >= 128
+    if m.mean() < 0.0005 or m.mean() > 0.97:     # vuota o tutta piena: non e' un disegno
+        return None
+    return m
+
+
+def maschere_da_guida(ip, guida, negativi, modo, h, w):
+    """Una maschera per ogni zona disegnata. Con modo 'ia' l'intelligenza artificiale aggancia
+    il disegno (anche approssimativo) ai bordi veri; con 'esatta' resta come disegnato."""
+    import cv2
+    import numpy as np
+    n, etichette, stat, _ = cv2.connectedComponentsWithStats(guida.astype(np.uint8), connectivity=8)
+    risultato = []
+    for k in range(1, n):
+        if stat[k, cv2.CC_STAT_AREA] < 0.002 * h * w:
+            continue                                   # puntini dimenticati
+        zona = etichette == k
+        if modo == "esatta" or ip is None:
+            risultato.append(zona)
+            continue
+        x, y, bw, bh = stat[k, :4]
+        box = np.array([x, y, x + bw, y + bh], dtype=np.float32)
+        # punti dentro la zona: il piu' interno e altri due ben dentro
+        dist = cv2.distanceTransform(zona.astype(np.uint8), cv2.DIST_L2, 5)
+        pts = []
+        d = dist.copy()
+        for _ in range(3):
+            yy, xx = np.unravel_index(np.argmax(d), d.shape)
+            if d[yy, xx] <= 2:
+                break
+            pts.append((xx, yy))
+            cv2.circle(d, (int(xx), int(yy)), int(max(10, dist[yy, xx])), 0, -1)
+        coord = [[px, py] for px, py in pts] + [[px, py] for px, py in negativi]
+        lab = [1] * len(pts) + [0] * len(negativi)
+        try:
+            masks, scores, _ = ip.predict(point_coords=np.array(coord, np.float32) if coord else None,
+                                          point_labels=np.array(lab, np.int32) if coord else None,
+                                          box=box, multimask_output=True)
+            masks = np.asarray(masks) > 0
+            if masks.ndim == 2:
+                masks = masks[None]
+            iou = [float((m & zona).sum()) / max(1.0, float((m | zona).sum())) for m in masks]
+            migliore = int(np.argmax(iou))
+            if iou[migliore] >= 0.4:
+                print(f"  zona disegnata {k}: rifinita dall'IA (somiglianza {iou[migliore]:.2f})")
+                risultato.append(masks[migliore])
+            else:
+                print(f"  zona disegnata {k}: l'IA non ci somiglia ({iou[migliore]:.2f}), uso il disegno")
+                risultato.append(zona)
+        except Exception as e:
+            print(f"  zona disegnata {k}: rifinitura non riuscita ({e}), uso il disegno")
+            risultato.append(zona)
+    return risultato
+
+
 def main(percorso_lavoro):
     base = base_lavoro(percorso_lavoro)
     _BASE_CORRENTE[0] = base
@@ -277,8 +345,17 @@ def main(percorso_lavoro):
     for p in job["punti"]:
         px, py = float(p["x"]) * w, (1.0 - float(p["y"])) * h   # Fusion: origine in basso a sinistra
         punti.setdefault(int(p["persona"]), []).append((px, py, int(p["label"])))
-    if not any(l == 1 for pts in punti.values() for *_, l in pts):
-        raise SystemExit("Nessuna persona attiva: spunta almeno 'Persona 1' e mettila sopra una persona.")
+    guida = leggi_guida(job.get("guida", ""), h, w)
+    if guida is not None:
+        print(f"Maschera disegnata ricevuta ({guida.mean() * 100:.1f}% del fotogramma)")
+        # i mirini che cadono dentro il disegno non servono: il disegno comanda
+        for o in list(punti):
+            pos = [(x, y) for x, y, l in punti[o] if l == 1]
+            if pos and all(guida[min(h - 1, int(y)), min(w - 1, int(x))] for x, y in pos):
+                del punti[o]
+    elif not any(l == 1 for pts in punti.values() for *_, l in pts):
+        raise SystemExit("Nessuna persona attiva: spunta almeno 'Persona 1' e mettila sopra una persona, "
+                         "oppure collega una maschera disegnata.")
 
     device = s.scegli_device()
     ckpt, cfg = s.scarica_modello(job.get("modello", "small"))
@@ -305,6 +382,14 @@ def main(percorso_lavoro):
         except Exception as e:
             print("Selezione intera non disponibile, uso solo i mirini:", e)
             ip = None
+        if guida is not None:
+            negativi = [(x, y) for pts in punti.values() for x, y, l in pts if l == 0]
+            zone = maschere_da_guida(ip, guida, negativi, job.get("guida_modo", "ia"), h, w)
+            for k, m in enumerate(zone):
+                predictor.add_new_mask(inference_state=state, frame_idx=chiave, obj_id=100 + k, mask=m)
+            punti = {o: p for o, p in punti.items() if any(l == 1 for *_, l in p)}
+            if not zone and not punti:
+                raise SystemExit("La maschera disegnata e' troppo piccola: disegna attorno a tutta la persona.")
         for obj, pts in sorted(punti.items()):
             punti_np = np.array([[x, y] for x, y, _ in pts], dtype=np.float32)
             etichette = np.array([l for *_, l in pts], dtype=np.int32)
