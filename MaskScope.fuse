@@ -15,7 +15,7 @@ Uso:
 Richiede l'installazione fatta con installa.bat (motore in %APPDATA%\MaskScope).
 --]]--
 
-VERSIONE = "1.1"
+VERSIONE = "1.2"
 
 FuRegisterClass("MaskScope", CT_Tool, {
     REGS_Name = "MaskScope",
@@ -119,7 +119,7 @@ function Create()
     InStato = self:AddInput("Stato", "Stato", {
         LINKID_DataType = "Text",
         INPID_InputControl = "TextEditControl",
-        TEC_Lines = 2,
+        TEC_Lines = 6,
         TEC_Wrap = true,
         TEC_ReadOnly = true,
         INP_External = false,
@@ -467,7 +467,7 @@ end
 
 -- lancia il motore SAM 2 in una finestra con l'avanzamento, e aspetta
 local function avvia_motore(req, dir, s, tot)
-    local frames = dir .. "_f"          -- fotogrammi salvati da DaVinci (file piatti)
+    local frames = dir .. "_t"          -- fotogrammi salvati da DaVinci: <prefisso><tempo>.jpg
     local uscita = dir .. "_matte"      -- creata dal motore
     local chiave = math.floor(InChiave:GetValue(req).Value + 0.5)
     local punti = leggi_file(dir .. "_punti.json") or punti_json(req)
@@ -475,6 +475,7 @@ local function avvia_motore(req, dir, s, tot)
     local b = BORDI[InBordi:GetValue(req).Value + 1] or "precisi"
     scrivi_file(dir .. "_lavoro.json", "{" ..
         '"prefisso": ' .. json_str(frames) .. ", " ..
+        '"inizio": ' .. s .. ", " ..
         '"cartella": ' .. json_str(dir .. "_frames") .. ", " ..
         '"uscita": ' .. json_str(uscita) .. ", " ..
         '"chiave": ' .. (chiave - s) .. ", " ..
@@ -532,8 +533,74 @@ local function avvia_motore(req, dir, s, tot)
 end
 
 -- raccoglie il fotogramma corrente; quando ci sono tutti, avvia il motore
+-- nome del fotogramma come fa Rembg-Fuse: il numero finale e' il tempo del fotogramma,
+-- perche' DaVinci tratta il numero finale del nome come numero di sequenza
+local ESTENSIONI = { ".jpg", ".png", ".tif" }
+
+local function file_fotogramma(dir, t)
+    local b = dir .. "_t" .. tostring(t)
+    for _, est in ipairs(ESTENSIONI) do
+        if esiste(b .. est) then return b .. est end
+    end
+    return nil
+end
+
+local function elenca_file(prefisso)
+    local nomi = {}
+    local h = io.popen('dir /b "' .. prefisso .. '*" 2>nul')
+    if h then
+        for riga in h:lines() do table.insert(nomi, riga) end
+        h:close()
+    end
+    return nomi
+end
+
+local function salva_fotogramma(dir, t, req, src, s, e)
+    local b = dir .. "_t" .. tostring(t)
+    local tentativi = { { ".jpg", req.Time }, { ".jpg", t }, { ".png", req.Time }, { ".tif", req.Time } }
+    for _, tt in ipairs(tentativi) do
+        local ok, err = pcall(function()
+            local c = Clip(b .. tt[1], true)
+            c:Open()
+            c:PutFrame(tt[2], src)
+            c:Close()
+        end)
+        if not ok then log("Salvataggio " .. tt[1] .. " (tempo " .. tostring(tt[2]) .. "): " .. tostring(err)) end
+        if file_fotogramma(dir, t) then return true end
+    end
+    -- DaVinci ha scritto il file con un altro nome? Lo cerco e lo rinomino
+    if WINDOWS then
+        local cartella = dir:match("^(.*[\\/])") or ""
+        local nome_base = dir:sub(#cartella + 1)
+        local trovati = elenca_file(dir)
+        log("File presenti per questo lavoro: " .. table.concat(trovati, ", "))
+        local esc = nome_base:gsub("%p", "%%%0")
+        local mio = nome_base .. "_t" .. tostring(t)
+        local candidati = {}
+        for _, nome in ipairs(trovati) do
+            local est = nome:match("(%.%a+)$")
+            est = est and est:lower()
+            local num = tonumber(nome:match("^" .. esc .. "_t(%-?%d+)%.%a+$") or "")
+            local valido = num and num >= s and num <= e      -- nome giusto di un fotogramma della clip
+            if est and (est == ".jpg" or est == ".png" or est == ".tif") and not valido
+                and nome:sub(1, #mio) == mio then
+                table.insert(candidati, { nome = nome, est = est })
+            end
+        end
+        for i, c in ipairs(candidati) do
+            if i == 1 then
+                local ok = os.rename(cartella .. c.nome, b .. c.est)
+                log("Rinomino " .. c.nome .. " -> " .. nome_base .. "_t" .. t .. c.est .. ": " .. tostring(ok))
+            else
+                os.remove(cartella .. c.nome)   -- doppioni dello stesso fotogramma
+            end
+        end
+        if file_fotogramma(dir, t) then return true end
+    end
+    return false
+end
+
 local function raccogli(req, dir, src)
-    local frames = dir .. "_f"
 
     -- intervallo della clip, fissato una volta per lavoro
     local s, e
@@ -559,27 +626,17 @@ local function raccogli(req, dir, src)
         scrivi_file(dir .. "_punti.json", punti_json(req))
         log("Mirini letti sul fotogramma " .. t)
     end
-    if t >= s and t <= e then
-        local f = frames .. string.format("%05d.jpg", t - s)
-        if not esiste(f) then
-            -- come Rembg-Fuse: PutFrame con il tempo del fotogramma; se non basta, con 0
-            for _, tempo in ipairs({ req.Time, 0 }) do
-                local c = Clip(f, true)
-                c:Open()
-                c:PutFrame(tempo, src)
-                c:Close()
-                if esiste(f) then break end
-            end
-            if not esiste(f) then
-                log("ERRORE: non riesco a salvare il fotogramma " .. t .. " in " .. f)
-                error("Non riesco a salvare i fotogrammi in " .. f, 0)
-            end
+    if t >= s and t <= e and not file_fotogramma(dir, t) then
+        if not salva_fotogramma(dir, t, req, src, s, e) then
+            log("ERRORE: non riesco a salvare il fotogramma " .. t .. " (" .. dir .. "_t" .. t .. ".jpg)")
+            error("Non riesco a salvare i fotogrammi in " .. dir .. "_t" .. t .. ".jpg  " ..
+                  "(dettagli nel registro: Win+R, %APPDATA%\\MaskScope\\log.txt)", 0)
         end
     end
 
     local tot, presenti, primo_mancante = e - s + 1, 0, nil
     for k = 0, e - s do
-        if esiste(frames .. string.format("%05d.jpg", k)) then
+        if file_fotogramma(dir, k + s) then
             presenti = presenti + 1
         elseif not primo_mancante then
             primo_mancante = k + s

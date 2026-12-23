@@ -38,15 +38,28 @@ def base_lavoro(percorso_lavoro):
     return os.path.join(os.path.dirname(percorso_lavoro), "")
 
 
-def raccogli_fotogrammi(prefisso, cartella, totale):
-    """Sposta i fotogrammi salvati da DaVinci (prefisso00000.jpg ...) in una cartella tutta loro."""
+def raccogli_fotogrammi(prefisso, cartella, totale, inizio=0):
+    """Sposta i fotogrammi salvati da DaVinci (<prefisso><tempo>.jpg/.png/.tif) in una cartella
+    tutta loro, numerati 00000.jpg, 00001.jpg, ... come vuole SAM 2."""
+    import cv2
     os.makedirs(cartella, exist_ok=True)
     spostati = 0
     for k in range(totale):
-        sorgente = f"{prefisso}{k:05d}.jpg"
-        if os.path.exists(sorgente):
-            shutil.move(sorgente, os.path.join(cartella, f"{k:05d}.jpg"))
+        dest = os.path.join(cartella, f"{k:05d}.jpg")
+        for est in (".jpg", ".png", ".tif"):
+            sorgente = f"{prefisso}{inizio + k}{est}"
+            if not os.path.exists(sorgente):
+                continue
+            if est == ".jpg":
+                shutil.move(sorgente, dest)
+            else:   # convertito in JPEG
+                img = cv2.imread(sorgente, cv2.IMREAD_COLOR)
+                if img is None:
+                    continue
+                cv2.imwrite(dest, img, [cv2.IMWRITE_JPEG_QUALITY, 95])
+                os.remove(sorgente)
             spostati += 1
+            break
     return spostati
 
 
@@ -66,7 +79,8 @@ def main(percorso_lavoro):
     cartella, uscita = job["cartella"], job["uscita"]
     os.makedirs(uscita, exist_ok=True)
     if job.get("prefisso"):
-        print(f"Fotogrammi ricevuti da DaVinci: {raccogli_fotogrammi(job['prefisso'], cartella, int(job.get('totale', 0)))}")
+        ricevuti = raccogli_fotogrammi(job["prefisso"], cartella, int(job.get("totale", 0)), int(job.get("inizio", 0)))
+        print(f"Fotogrammi ricevuti da DaVinci: {ricevuti}")
     riempiti = riempi_buchi(cartella, int(job.get("totale", 0)))
     if riempiti:
         print(f"{riempiti} fotogrammi mancanti sostituiti con quelli vicini.")
