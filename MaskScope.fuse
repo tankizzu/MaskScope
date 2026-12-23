@@ -15,7 +15,7 @@ Uso:
 Richiede l'installazione fatta con installa.bat (motore in %APPDATA%\MaskScope).
 --]]--
 
-VERSIONE = "1.4"
+VERSIONE = "1.5"
 
 FuRegisterClass("MaskScope", CT_Tool, {
     REGS_Name = "MaskScope",
@@ -67,6 +67,17 @@ local function log(msg)
 end
 
 local leggi_intervallo   -- definita piu' in basso, usata anche dal pulsante
+
+local function cartella_lavoro(id)
+    local tmp = self.Comp:MapPath("Temp:/"):gsub("[/\\]+$", "") .. SEP
+    return tmp .. "MaskScope_" .. id
+end
+
+local function scrivi_file(p, t)
+    local f = io.open(p, "w")
+    if f then f:write(t) f:close() end
+end
+
 
 local function esiste(p)
     local f = io.open(p, "r")
@@ -382,6 +393,11 @@ function NotifyChanged(inp, param, time)
         InAutoDa:SetSource(Number(s or -1), 0, 0)
         InAutoA:SetSource(Number(e or -1), 0, 0)
         InForza:SetSource(Number(0), 0, 0)
+        -- il calcolo precedente di questo nodo verra' cancellato dal motore
+        local ok_v, vecchio = pcall(function() return InLavoro:GetSource(time).Value end)
+        if ok_v and type(vecchio) == "string" and vecchio ~= "" and vecchio ~= id then
+            scrivi_file(cartella_lavoro(id) .. "_vecchio.txt", cartella_lavoro(vecchio))
+        end
         InLavoro:SetSource(Text(id), 0, 0)
         InStato:SetSource(Text("Ora premi PLAY e lascia scorrere la clip fino alla fine: MaskScope raccoglie i fotogrammi."), 0, 0)
     end
@@ -418,11 +434,6 @@ end
 
 -- come Rembg-Fuse: tutti i file direttamente nella cartella temporanea di DaVinci, senza sottocartelle
 -- (le cartelle per le maschere le crea il motore Python)
-local function cartella_lavoro(id)
-    local tmp = self.Comp:MapPath("Temp:/"):gsub("[/\\]+$", "") .. SEP
-    return tmp .. "MaskScope_" .. id
-end
-
 local function intervallo(req)
     -- 1. valori scritti a mano nel nodo
     local p, u = InPrimo:GetValue(req).Value, InUltimo:GetValue(req).Value
@@ -469,11 +480,6 @@ local function leggi_file(p)
     return t
 end
 
-local function scrivi_file(p, t)
-    local f = io.open(p, "w")
-    if f then f:write(t) f:close() end
-end
-
 -- lancia il motore SAM 2 in una finestra con l'avanzamento, e aspetta
 local function avvia_motore(req, dir, s, tot, src)
     local frames = dir .. "_t"          -- fotogrammi salvati da DaVinci: <prefisso><tempo>.jpg
@@ -489,6 +495,7 @@ local function avvia_motore(req, dir, s, tot, src)
         '"altezza": ' .. math.floor(src.Height) .. ", " ..
         '"cartella": ' .. json_str(dir .. "_frames") .. ", " ..
         '"uscita": ' .. json_str(uscita) .. ", " ..
+        '"vecchio": ' .. json_str(leggi_file(dir .. "_vecchio.txt") or "") .. ", " ..
         '"chiave": ' .. (chiave - s) .. ", " ..
         '"totale": ' .. tot .. ", " ..
         '"punti": ' .. punti .. ", " ..

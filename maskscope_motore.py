@@ -78,6 +78,44 @@ def raccogli_fotogrammi(prefisso, cartella, totale, inizio=0):
     return spostati
 
 
+def cancella_lavoro(base, tieni_maschere=False):
+    """Cancella i file di un lavoro (MaskScope_<id>...). Con tieni_maschere lascia
+    le maschere finite e i file di stato che servono al nodo."""
+    import glob
+    if not base or "MaskScope_" not in os.path.basename(base):
+        return
+    for p in glob.glob(glob.escape(base) + "*"):
+        nome = p[len(base):]
+        if tieni_maschere and (nome == "_matte" or nome.endswith(".txt") or nome.endswith(".json")):
+            continue
+        try:
+            shutil.rmtree(p) if os.path.isdir(p) else os.remove(p)
+        except OSError:
+            pass
+
+
+def pulisci_vecchi(base, vecchio, giorni=30):
+    """Libera il disco: il calcolo precedente dello stesso nodo e i lavori di oltre 30 giorni."""
+    import glob, time
+    if vecchio and os.path.abspath(vecchio) != os.path.abspath(base):
+        cancella_lavoro(vecchio)
+    limite = time.time() - giorni * 86400
+    tmp = os.path.dirname(base)
+    mio = os.path.basename(base)
+    vecchi = set()
+    for p in glob.glob(os.path.join(glob.escape(tmp), "MaskScope_*")):
+        nome = os.path.basename(p)
+        radice = nome[:len("MaskScope_") + 20]          # MaskScope_AAAAMMGG_HHMMSS_NNNN
+        if radice != mio[:len(radice)]:
+            try:
+                if os.path.getmtime(p) < limite:
+                    vecchi.add(os.path.join(tmp, radice))
+            except OSError:
+                pass
+    for v in vecchi:
+        cancella_lavoro(v)
+
+
 def main(percorso_lavoro):
     base = base_lavoro(percorso_lavoro)
     # segnale per DaVinci: il motore e' partito
@@ -181,6 +219,12 @@ def main(percorso_lavoro):
     print()
     with open(os.path.join(uscita, "fatto.txt"), "w") as f:
         f.write(str(n))
+    # i fotogrammi non servono piu': restano solo le maschere (il risultato)
+    cancella_lavoro(base, tieni_maschere=True)
+    try:
+        pulisci_vecchi(base, job.get("vecchio", ""))
+    except Exception as e:
+        print("Pulizia dei vecchi lavori non riuscita:", e)
     print("[COMPLETE] Fatto! Torna in DaVinci.")
 
 
