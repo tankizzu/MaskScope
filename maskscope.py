@@ -280,10 +280,21 @@ def filtro_guidato(guida, p, r, eps):
 
 
 def pulisci(m, area_min):
-    """Toglie macchioline staccate e riempie i buchi piccoli."""
+    """Toglie macchioline staccate e riempie i buchi piccoli. I pezzetti vicini alla persona
+    (punte delle dita, ciocche di capelli) restano: si tolgono solo quelli lontani."""
     n, lab, st, _ = cv2.connectedComponentsWithStats(m, connectivity=8)
+    if n > 2:
+        grande = 1 + int(np.argmax(st[1:, cv2.CC_STAT_AREA]))
+        H0, W0 = m.shape
+        r = max(3, int(0.03 * max(H0, W0)))
+        vicino = cv2.dilate((lab == grande).astype(np.uint8),
+                            cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1,) * 2)).astype(bool)
+    else:
+        vicino = None
     for i in range(1, n):
         if st[i, cv2.CC_STAT_AREA] < area_min:
+            if vicino is not None and vicino[lab == i].any():
+                continue
             m[lab == i] = 0
     inv = (m == 0).astype(np.uint8)
     n, lab, st, _ = cv2.connectedComponentsWithStats(inv, connectivity=8)
@@ -320,6 +331,9 @@ def rifinisci(maschera, img, imp):
         dentro = cv2.erode(m, k).astype(bool)
         fuori = ~cv2.dilate(m, k).astype(bool)
         a[dentro], a[fuori] = 1.0, 0.0
+        # la rifinitura puo' solo ammorbidire il bordo verso l'esterno: non toglie mai quello che
+        # l'IA ha selezionato (con colori simili, es. dita su uno sfondo rosa, le assottigliava)
+        a = np.maximum(a, cv2.GaussianBlur(p, (0, 0), 0.7))
     elif imp["bordi"] == "morbidi":
         a = cv2.GaussianBlur(p, (0, 0), 2.5 * s)
     else:  # netti: solo un filo di antialias

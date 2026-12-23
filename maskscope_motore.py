@@ -210,31 +210,68 @@ def pulisci_vecchi(base, vecchio, giorni=30):
 
 
 def scegli_maschera(ip, punti_np, etichette, h, w):
-    """Tra le 3 proposte di SAM 2 sceglie la piu' grande che contiene tutti i mirini positivi
-    e nessuno negativo, scartando quelle che prendono quasi tutto il fotogramma."""
+    """Selezione della persona sul fotogramma chiave, in tre passi:
+    1. tra le 3 proposte di SAM 2 la piu' grande che contiene i mirini positivi e nessun negativo;
+    2. con piu' mirini, una seconda passata che parte dalla prima selezione (piu' precisa);
+    3. ogni mirino positivo rimasto fuori (dita, capelli...) aggiunge il suo pezzo."""
     import numpy as np
-    masks, scores, _ = ip.predict(point_coords=punti_np, point_labels=etichette, multimask_output=True)
-    masks = np.asarray(masks) > 0
-    if masks.ndim == 2:
-        masks = masks[None]
-    buone = []
-    for k, m in enumerate(masks):
-        def dentro(x, y):
-            return m[min(h - 1, max(0, int(y))), min(w - 1, max(0, int(x)))]
-        if not all(dentro(x, y) for (x, y), l in zip(punti_np, etichette) if l == 1):
+    pos = [(x, y) for (x, y), l in zip(punti_np, etichette) if l == 1]
+    neg = [(x, y) for (x, y), l in zip(punti_np, etichette) if l == 0]
+
+    def dentro(m, x, y):
+        return bool(m[min(h - 1, max(0, int(y))), min(w - 1, max(0, int(x)))])
+
+    def proposte(pc, pl, mask_input=None, multi=True):
+        kw = dict(point_coords=pc, point_labels=pl, multimask_output=multi)
+        if mask_input is not None:
+            kw["mask_input"] = mask_input
+        masks, scores, logits = ip.predict(**kw)
+        masks = np.asarray(masks) > 0
+        if masks.ndim == 2:
+            masks = masks[None]
+        return masks, np.atleast_1d(np.asarray(scores)), logits
+
+    def migliore(masks, scores, richiesti):
+        buone = []
+        for k, m in enumerate(masks):
+            if not all(dentro(m, x, y) for x, y in richiesti) or any(dentro(m, x, y) for x, y in neg):
+                continue
+            area = m.mean()
+            if area <= 0.6:
+                buone.append((area, float(scores[k]), k))
+        return max(buone)[2] if buone else None
+
+    masks, scores, logits = proposte(punti_np, etichette)
+    k = migliore(masks, scores, pos)
+    if k is None:   # nessuna proposta contiene tutti i mirini: prendo quella che ne contiene di piu'
+        k = max(range(len(masks)), key=lambda q: (sum(dentro(masks[q], x, y) for x, y in pos), float(scores[q])))
+    scelta = masks[k].copy()
+
+    # 2. seconda passata guidata dalla prima selezione
+    if len(pos) > 1 and logits is not None:
+        try:
+            m2, s2, _ = proposte(punti_np, etichette, mask_input=np.asarray(logits)[k][None], multi=False)
+            m2 = m2[0]
+            if (sum(dentro(m2, x, y) for x, y in pos) >= sum(dentro(scelta, x, y) for x, y in pos)
+                    and not any(dentro(m2, x, y) for x, y in neg) and 0 < m2.mean() <= 0.6):
+                scelta = m2
+        except Exception as e:
+            print("  seconda passata non riuscita:", e)
+
+    # 3. pezzi mancanti: ogni mirino positivo fuori dalla selezione aggiunge la sua parte
+    for x, y in pos:
+        if dentro(scelta, x, y):
             continue
-        if any(dentro(x, y) for (x, y), l in zip(punti_np, etichette) if l == 0):
-            continue
-        area = m.mean()
-        if area > 0.6:
-            continue
-        buone.append((area, float(scores[k]), k))
-    if not buone:
-        k = int(np.argmax(scores))
-    else:
-        k = max(buone)[2]
-    print(f"  selezione scelta: {k + 1} di {len(masks)}, area {masks[k].mean() * 100:.1f}% del fotogramma")
-    return masks[k]
+        pc = np.array([[x, y]] + [list(q) for q in neg], dtype=np.float32)
+        pl = np.array([1] + [0] * len(neg), dtype=np.int32)
+        mm, sc, _ = proposte(pc, pl)
+        q = migliore(mm, sc, [(x, y)])
+        if q is not None and mm[q].mean() < 0.15:
+            scelta = scelta | mm[q]
+            print(f"  aggiunto il pezzo sotto il mirino ({int(x)}, {int(y)}): {mm[q].mean() * 100:.2f}% del fotogramma")
+    print(f"  selezione scelta: area {scelta.mean() * 100:.1f}% del fotogramma, "
+          f"mirini dentro {sum(dentro(scelta, x, y) for x, y in pos)}/{len(pos)}")
+    return scelta
 
 
 def leggi_guida(percorso, h, w):
