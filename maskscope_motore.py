@@ -116,6 +116,34 @@ def pulisci_vecchi(base, vecchio, giorni=30):
         cancella_lavoro(v)
 
 
+def scegli_maschera(ip, punti_np, etichette, h, w):
+    """Tra le 3 proposte di SAM 2 sceglie la piu' grande che contiene tutti i mirini positivi
+    e nessuno negativo, scartando quelle che prendono quasi tutto il fotogramma."""
+    import numpy as np
+    masks, scores, _ = ip.predict(point_coords=punti_np, point_labels=etichette, multimask_output=True)
+    masks = np.asarray(masks) > 0
+    if masks.ndim == 2:
+        masks = masks[None]
+    buone = []
+    for k, m in enumerate(masks):
+        def dentro(x, y):
+            return m[min(h - 1, max(0, int(y))), min(w - 1, max(0, int(x)))]
+        if not all(dentro(x, y) for (x, y), l in zip(punti_np, etichette) if l == 1):
+            continue
+        if any(dentro(x, y) for (x, y), l in zip(punti_np, etichette) if l == 0):
+            continue
+        area = m.mean()
+        if area > 0.6:
+            continue
+        buone.append((area, float(scores[k]), k))
+    if not buone:
+        k = int(np.argmax(scores))
+    else:
+        k = max(buone)[2]
+    print(f"  selezione scelta: {k + 1} di {len(masks)}, area {masks[k].mean() * 100:.1f}% del fotogramma")
+    return masks[k]
+
+
 def main(percorso_lavoro):
     base = base_lavoro(percorso_lavoro)
     # segnale per DaVinci: il motore e' partito
@@ -165,11 +193,32 @@ def main(percorso_lavoro):
         predictor = s.build_sam2_video_predictor(cfg, ckpt, device=device)
         state = predictor.init_state(video_path=cartella, offload_video_to_cpu=True,
                                      offload_state_to_cpu=(device.type != "cuda"))
+        # con un mirino SAM 2 propone 3 selezioni (un pezzo, una parte, la persona intera):
+        # tengo la piu' grande che contiene i mirini, cosi' prende tutta la persona
+        immagine_chiave = None
+        try:
+            from sam2.sam2_image_predictor import SAM2ImagePredictor
+            ip = SAM2ImagePredictor(predictor)
+            immagine_chiave = cv2.cvtColor(cv2.imread(os.path.join(cartella, nomi[chiave])), cv2.COLOR_BGR2RGB)
+            ip.set_image(immagine_chiave)
+        except Exception as e:
+            print("Selezione intera non disponibile, uso solo i mirini:", e)
+            ip = None
         for obj, pts in sorted(punti.items()):
-            predictor.add_new_points_or_box(
-                inference_state=state, frame_idx=chiave, obj_id=obj,
-                points=np.array([[x, y] for x, y, _ in pts], dtype=np.float32),
-                labels=np.array([l for *_, l in pts], dtype=np.int32))
+            punti_np = np.array([[x, y] for x, y, _ in pts], dtype=np.float32)
+            etichette = np.array([l for *_, l in pts], dtype=np.int32)
+            scelta = None
+            if ip is not None and (etichette == 1).any():
+                try:
+                    scelta = scegli_maschera(ip, punti_np, etichette, h, w)
+                except Exception as e:
+                    print(f"Persona {obj}: selezione intera non riuscita ({e}), uso il mirino")
+            if scelta is not None:
+                predictor.add_new_mask(inference_state=state, frame_idx=chiave, obj_id=obj, mask=scelta)
+            else:
+                predictor.add_new_points_or_box(
+                    inference_state=state, frame_idx=chiave, obj_id=obj,
+                    points=punti_np, labels=etichette)
 
         def salva(f, logits):
             m = (logits > 0).any(dim=0).cpu().numpy().squeeze()   # unione di tutte le persone
@@ -261,5 +310,9 @@ if __name__ == "__main__":
         except Exception:
             pass
         if not silenzioso:
-            input("\nPremi INVIO per chiudere...")
+            # niente attesa di INVIO: DaVinci resta bloccato finche' questa finestra e' aperta.
+            # L'errore compare comunque nel riquadro Stato del nodo.
+            import time
+            print("\nL'errore compare anche in DaVinci. Questa finestra si chiude tra 20 secondi.")
+            time.sleep(20)
         sys.exit(1)
