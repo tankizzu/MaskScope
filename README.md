@@ -45,6 +45,18 @@ Dietro le quinte usa **SAM 2** di Meta (gratuito e open source), che l'installat
    La prima volta il motore carica l'intelligenza artificiale (qualche secondo in più); poi resta
    pronto in sottofondo per 30 minuti, così le prove successive sono molto più veloci.
 
+## Dove sono i mirini
+
+I mirini sono sempre visibili nel visore (nella pagina Edit con **Fusion Overlay**). Contano solo
+quelli con la casella spuntata. All'inizio sono in posti fissi:
+
+- **Persona 1**: al centro;
+- **Persona 2, 3, 4**: in colonna in alto a destra;
+- **Aggiungi punto 1-4**: in colonna in basso a destra;
+- **Escludi zona 1-4**: in colonna in basso a sinistra.
+
+Spunta la casella e trascina il mirino corrispondente dove serve.
+
 ## Risoluzione del taglio
 
 Nel menu **Risoluzione del taglio** scegli su quanti pixel lavora MaskScope:
