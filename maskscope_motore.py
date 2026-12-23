@@ -46,7 +46,7 @@ def raccogli_fotogrammi(prefisso, cartella, totale, inizio=0):
     spostati = 0
     for k in range(totale):
         dest = os.path.join(cartella, f"{k:05d}.jpg")
-        for est in (".jpg", ".png", ".tif"):
+        for est in (".jpg", ".png", ".tif", ".ppm"):
             sorgente = f"{prefisso}{inizio + k}{est}"
             if not os.path.exists(sorgente):
                 continue
@@ -60,6 +60,21 @@ def raccogli_fotogrammi(prefisso, cartella, totale, inizio=0):
                 os.remove(sorgente)
             spostati += 1
             break
+    # tutti i fotogrammi devono avere la stessa misura (il salvataggio interno li rimpicciolisce)
+    nomi = sorted(f for f in os.listdir(cartella) if f.endswith(".jpg"))
+    misure = {}
+    for f in nomi:
+        img = cv2.imread(os.path.join(cartella, f))
+        if img is not None:
+            misure.setdefault(img.shape[:2], []).append(f)
+    if len(misure) > 1:
+        h, w = min(misure)          # la misura piu' piccola
+        for (hh, ww), fs in misure.items():
+            if (hh, ww) != (h, w):
+                for f in fs:
+                    pth = os.path.join(cartella, f)
+                    cv2.imwrite(pth, cv2.resize(cv2.imread(pth), (w, h), interpolation=cv2.INTER_AREA),
+                                [cv2.IMWRITE_JPEG_QUALITY, 95])
     return spostati
 
 
