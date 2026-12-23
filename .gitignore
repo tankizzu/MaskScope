@@ -2,3 +2,7 @@ __pycache__/
 *.pyc
 modelli/
 controllo.jpg
+motore_log.txt
+servizio_vivo.txt
+coda_*
+aggiornamento.txt

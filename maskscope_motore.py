@@ -78,6 +78,93 @@ def raccogli_fotogrammi(prefisso, cartella, totale, inizio=0):
     return spostati
 
 
+_BASE_CORRENTE = [None]
+_PREDITTORI = {}
+
+
+_SCHERMATA = {}   # misura finale (W, H) e ultima immagine mostrata
+
+
+def lettere(n, cifre=3):
+    """Numero scritto con lettere (045 -> aef): i nomi di file senza cifre finali li legge bene DaVinci."""
+    return "".join(chr(ord("a") + int(c)) for c in f"{n:0{cifre}d}")
+
+
+def disegna_schermata(base, perc, testo, img=None, maschera=None):
+    """Immagine di avanzamento per il visore di DaVinci: il fotogramma in lavorazione con le persone
+    in rosso, una barra colorata e la scritta. Nome: <base>_schermata_<perc in lettere>.jpg"""
+    import cv2
+    import numpy as np
+    if img is not None:
+        _SCHERMATA["img"], _SCHERMATA["maschera"] = img, maschera
+    img, maschera = _SCHERMATA.get("img"), _SCHERMATA.get("maschera")
+    W, H = _SCHERMATA.get("misura", (None, None))
+    if img is None or not W:
+        return
+    v = cv2.resize(img, (W, H), interpolation=cv2.INTER_LINEAR).astype(np.float32) * 0.55
+    if maschera is not None:
+        m = cv2.resize(maschera.astype(np.uint8), (W, H), interpolation=cv2.INTER_NEAREST).astype(bool)
+        v[m] = v[m] * 0.5 / 0.55 + np.array([40, 40, 255], np.float32) * 0.5
+    v = v.clip(0, 255).astype(np.uint8)
+    # barra: sfondo grigio, riempimento dal blu al verde, su una fascia scura con le scritte
+    corto = min(W, H)
+    bh, margine = max(16, corto // 18), max(12, corto // 16)
+    y1, y2 = H - margine - bh, H - margine
+    x1, x2 = margine, W - margine
+    fascia_y = max(0, y1 - int(bh * 3.6))
+    v[fascia_y:] = (v[fascia_y:].astype(np.float32) * 0.35).astype(np.uint8)
+    cv2.rectangle(v, (x1, y1), (x2, y2), (70, 70, 70), -1)
+    xf = x1 + int((x2 - x1) * max(0, min(100, perc)) / 100)
+    colore = (int(255 * (1 - perc / 100)), int(200 * perc / 100 + 55), 40)
+    cv2.rectangle(v, (x1, y1), (xf, y2), colore, -1)
+    cv2.rectangle(v, (x1, y1), (x2, y2), (255, 255, 255), max(1, bh // 8))
+    scala = max(0.6, corto / 420)
+    cv2.putText(v, f"MaskScope  {perc}%", (x1, y1 - int(bh * 1.9)), cv2.FONT_HERSHEY_SIMPLEX, scala,
+                (255, 255, 255), max(2, int(scala * 2.2)), cv2.LINE_AA)
+    cv2.putText(v, testo, (x1, y1 - int(bh * 0.5)), cv2.FONT_HERSHEY_SIMPLEX, scala * 0.6,
+                (225, 225, 225), max(1, int(scala * 1.4)), cv2.LINE_AA)
+    nome = f"{base}_schermata_{lettere(perc)}.jpg"
+    tmp = f"{base}_schermata_tmp.jpg"
+    cv2.imwrite(tmp, v, [cv2.IMWRITE_JPEG_QUALITY, 85])
+    os.replace(tmp, nome)
+    vecchia = _SCHERMATA.get("file")
+    if vecchia and vecchia != nome:
+        try:
+            os.remove(vecchia)
+        except OSError:
+            pass
+    _SCHERMATA["file"] = nome
+
+
+def progresso(perc, testo, img=None, maschera=None):
+    """Avanzamento per DaVinci: <base>_progresso.txt = 'percentuale|testo|ora' (+ schermata)."""
+    base = _BASE_CORRENTE[0]
+    print(f"[{perc:3d}%] {testo}", flush=True)
+    if not base:
+        return
+    try:
+        disegna_schermata(base, perc, testo, img, maschera)
+    except Exception as e:
+        print("Schermata non disegnata:", e)
+    import time
+    try:
+        tmp = base + "_progresso.tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(f"{int(perc)}|{testo}|{int(time.time())}")
+        os.replace(tmp, base + "_progresso.txt")
+    except OSError:
+        pass
+
+
+def prendi_predittore(s, cfg, ckpt, device):
+    """Il modello si carica una volta sola e resta in memoria (servizio)."""
+    chiave = (cfg, ckpt, str(device))
+    if chiave not in _PREDITTORI:
+        _PREDITTORI.clear()           # un modello alla volta, per non riempire la memoria
+        _PREDITTORI[chiave] = s.build_sam2_video_predictor(cfg, ckpt, device=device)
+    return _PREDITTORI[chiave]
+
+
 def nome_maschera(k):
     """Nome della maschera del fotogramma k SENZA cifre (00012 -> m_aaabc.png): se il nome finisce
     con un numero, DaVinci lo prende per una sequenza di immagini e carica sempre la prima."""
@@ -152,6 +239,9 @@ def scegli_maschera(ip, punti_np, etichette, h, w):
 
 def main(percorso_lavoro):
     base = base_lavoro(percorso_lavoro)
+    _BASE_CORRENTE[0] = base
+    _SCHERMATA.clear()
+    progresso(1, "Avvio")
     # segnale per DaVinci: il motore e' partito
     with open(base + "_avviato.txt", "w") as f:
         f.write("1")
@@ -165,6 +255,7 @@ def main(percorso_lavoro):
 
     cartella, uscita = job["cartella"], job["uscita"]
     os.makedirs(uscita, exist_ok=True)
+    progresso(3, "Preparo i fotogrammi")
     if job.get("prefisso"):
         ricevuti = raccogli_fotogrammi(job["prefisso"], cartella, int(job.get("totale", 0)), int(job.get("inizio", 0)))
         print(f"Fotogrammi ricevuti da DaVinci: {ricevuti}")
@@ -178,6 +269,7 @@ def main(percorso_lavoro):
         raise SystemExit("Nessun fotogramma ricevuto da DaVinci.")
     chiave = max(0, min(n - 1, int(job["chiave"])))
     h, w = cv2.imread(os.path.join(cartella, nomi[0])).shape[:2]
+    _SCHERMATA["misura"] = (int(job.get("larghezza") or w), int(job.get("altezza") or h))
     imp = {"bordi": job.get("bordi", "precisi"), "allarga": int(job.get("allarga", 0)),
            "pulizia": bool(job.get("pulizia", True))}
 
@@ -191,12 +283,15 @@ def main(percorso_lavoro):
     device = s.scegli_device()
     ckpt, cfg = s.scarica_modello(job.get("modello", "small"))
     print(f"{n} fotogrammi {w}x{h}, fotogramma chiave {chiave + 1}. Carico SAM 2 su {device}...")
+    gia_caricato = any(k[0] == cfg and k[1] == ckpt for k in _PREDITTORI)
+    progresso(6, "Leggo i fotogrammi" if gia_caricato else "Carico l'intelligenza artificiale (solo la prima volta)")
 
     autocast = (torch.autocast("cuda", dtype=torch.bfloat16)
                 if device.type == "cuda" else torch.autocast("cpu", enabled=False))
     maschere = {}
     with torch.inference_mode(), autocast:
-        predictor = s.build_sam2_video_predictor(cfg, ckpt, device=device)
+        predictor = prendi_predittore(s, cfg, ckpt, device)
+        progresso(10, "Leggo i fotogrammi", cv2.imread(os.path.join(cartella, nomi[chiave])))
         state = predictor.init_state(video_path=cartella, offload_video_to_cpu=True,
                                      offload_state_to_cpu=(device.type != "cuda"))
         # con un mirino SAM 2 propone 3 selezioni (un pezzo, una parte, la persona intera):
@@ -230,16 +325,23 @@ def main(percorso_lavoro):
             m = (logits > 0).any(dim=0).cpu().numpy().squeeze()   # unione di tutte le persone
             maschere[f] = np.packbits(m)
 
-        print("Seguo le persone (avanti)...")
+        def avanza(f):
+            if 0 <= f < n and (len(maschere) % 5 == 0 or len(maschere) == n):
+                fot = cv2.imread(os.path.join(cartella, nomi[f]))
+                mk = np.unpackbits(maschere[f], count=h * w).reshape(h, w)
+                progresso(15 + int(60 * len(maschere) / max(1, n)), f"Seguo le persone: {len(maschere)}/{n}", fot, mk)
+
+        progresso(15, "Seguo le persone")
         for f, _, logits in predictor.propagate_in_video(state, start_frame_idx=chiave):
             salva(f, logits)
-            print(f"\r  {len(maschere)}/{n}", end="", flush=True)
+            avanza(f)
         if chiave > 0:
-            print("\nSeguo le persone (indietro)...")
             for f, _, logits in predictor.propagate_in_video(state, start_frame_idx=chiave, reverse=True):
                 salva(f, logits)
-                print(f"\r  {len(maschere)}/{n}", end="", flush=True)
-        print()
+                avanza(f)
+        del state
+        if device.type == "cuda":
+            torch.cuda.empty_cache()
 
     # misura vera del video (i fotogrammi possono essere stati rimpiccioliti)
     W, H = int(job.get("larghezza") or w), int(job.get("altezza") or h)
@@ -261,7 +363,7 @@ def main(percorso_lavoro):
     except Exception as e:
         print("Immagine di controllo non creata:", e)
 
-    print("Rifinisco i bordi...")
+    progresso(76, "Rifinisco i bordi")
     vuota = np.zeros(h * w, np.uint8)
     for i, nome in enumerate(nomi):
         img = cv2.imread(os.path.join(cartella, nome))
@@ -270,8 +372,9 @@ def main(percorso_lavoro):
         if (W, H) != (w, h):
             alpha = cv2.resize(alpha, (W, H), interpolation=cv2.INTER_LINEAR)
         cv2.imwrite(os.path.join(uscita, nome_maschera(int(os.path.splitext(nome)[0]))), alpha)
-        print(f"\r  {i + 1}/{n}", end="", flush=True)
-    print()
+        if (i + 1) % 5 == 0 or i + 1 == n:
+            mk = alpha if alpha.shape[:2] == (h, w) else cv2.resize(alpha, (w, h))
+            progresso(76 + int(22 * (i + 1) / n), f"Rifinisco i bordi: {i + 1}/{n}", img, mk > 127)
     if job.get("anteprima"):
         # fase 1: immagine di prova, persona colorata di rosso con il contorno e i mirini
         img = cv2.imread(os.path.join(cartella, nomi[chiave]))
@@ -298,6 +401,7 @@ def main(percorso_lavoro):
         pass
     with open(os.path.join(uscita, "fatto.txt"), "w") as f:
         f.write(str(n))
+    progresso(100, "Fatto")
     # i fotogrammi non servono piu': restano solo le maschere (il risultato)
     cancella_lavoro(base, tieni_maschere=True)
     try:
@@ -307,22 +411,93 @@ def main(percorso_lavoro):
     print("[COMPLETE] Fatto! Torna in DaVinci.")
 
 
-if __name__ == "__main__":
-    silenzioso = "--silenzioso" in sys.argv   # lanciato senza finestra: non aspettare INVIO
+def esegui_lavoro(percorso_lavoro):
+    """Esegue un lavoro; in caso di errore scrive <base>_errore.txt (DaVinci lo mostra nello Stato)."""
     try:
-        main(sys.argv[1])
+        main(percorso_lavoro)
+        return True
     except BaseException as e:
+        if isinstance(e, KeyboardInterrupt):
+            raise
         msg = str(e) if isinstance(e, SystemExit) else traceback.format_exc()
         print("\n*** ERRORE ***")
-        print(msg)
-        try:   # DaVinci mostra questo testo nel riquadro Stato
-            with open(base_lavoro(sys.argv[1]) + "_errore.txt", "w", encoding="utf-8") as f:
+        print(msg, flush=True)
+        try:
+            with open(base_lavoro(percorso_lavoro) + "_errore.txt", "w", encoding="utf-8") as f:
                 f.write(msg.strip().splitlines()[-1] if msg.strip() else "errore sconosciuto")
         except Exception:
             pass
+        return False
+    finally:
+        _BASE_CORRENTE[0] = None
+
+
+def servizio(minuti_attesa=30):
+    """Resta acceso senza finestre, con il modello gia' caricato: DaVinci mette i lavori in coda
+    (file coda_*.txt con il percorso del lavoro) e il servizio li esegue uno alla volta."""
+    import glob, threading, time
+    cartella = os.path.dirname(os.path.abspath(__file__))
+    vivo = os.path.join(cartella, "servizio_vivo.txt")
+    try:   # gia' acceso un altro servizio?
+        if time.time() - float(open(vivo).read().split()[0]) < 6:
+            return
+    except Exception:
+        pass
+    # pythonw non ha una console: l'uscita va in un file
+    try:
+        sys.stdout = sys.stderr = open(os.path.join(cartella, "motore_log.txt"), "w", encoding="utf-8", buffering=1)
+    except OSError:
+        pass
+    acceso = [True]
+
+    def battito():
+        while acceso[0]:
+            try:
+                with open(vivo, "w") as f:
+                    f.write(f"{time.time()} {os.getpid()}")
+            except OSError:
+                pass
+            time.sleep(2)
+    threading.Thread(target=battito, daemon=True).start()
+    print("Servizio MaskScope acceso", flush=True)
+    ultimo = time.time()
+    try:
+        while time.time() - ultimo < minuti_attesa * 60:
+            lavori = sorted(glob.glob(os.path.join(glob.escape(cartella), "coda_*.txt")), key=os.path.getmtime)
+            if not lavori:
+                time.sleep(0.3)
+                continue
+            preso = lavori[0] + ".preso"
+            try:
+                os.replace(lavori[0], preso)    # se un altro servizio l'ha gia' preso, salto
+            except OSError:
+                continue
+            try:
+                percorso = open(preso, encoding="utf-8").read().strip()
+            finally:
+                try:
+                    os.remove(preso)
+                except OSError:
+                    pass
+            if percorso and os.path.exists(percorso):
+                print(f"Lavoro: {percorso}", flush=True)
+                esegui_lavoro(percorso)
+            ultimo = time.time()
+    finally:
+        acceso[0] = False
+        try:
+            os.remove(vivo)
+        except OSError:
+            pass
+
+
+if __name__ == "__main__":
+    if "--servizio" in sys.argv:
+        servizio()
+        sys.exit(0)
+    silenzioso = "--silenzioso" in sys.argv   # lanciato senza finestra: non aspettare
+    if not esegui_lavoro(sys.argv[1]):
         if not silenzioso:
-            # niente attesa di INVIO: DaVinci resta bloccato finche' questa finestra e' aperta.
-            # L'errore compare comunque nel riquadro Stato del nodo.
             import time
             print("\nL'errore compare anche in DaVinci. Questa finestra si chiude tra 20 secondi.")
             time.sleep(20)

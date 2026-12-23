@@ -36,17 +36,12 @@ Dietro le quinte usa **SAM 2** di Meta (gratuito e open source), che l'installat
    premi Play e controlla.
 6c. Se il controllo va bene premi **3. Ritaglia**: il ritaglio è immediato.
 7. Durante il passo 2 la clip deve scorrere **fino alla fine** (se non è partita da sola premi **Play**,
-   barra spaziatrice): MaskScope raccoglie
-   i fotogrammi mentre scorrono. Nel riquadro **Stato** vedi il conteggio (es. "Raccolgo i fotogrammi: 40/120").
-   Arrivato in fondo parte da solo, anche se DaVinci ha saltato qualche fotogramma.
-   Se resta fermo, premi **Avvia con i fotogrammi raccolti**.
-8. Quando li ha tutti si apre da sola la finestra **MaskScope** con l'avanzamento
-   (se non la vedi, guarda nella barra delle applicazioni: può essere dietro DaVinci;
-   se la finestra non riesce ad aprirsi, il calcolo parte lo stesso senza finestra).
-   DaVinci resta fermo finché non finisce: è normale. Puoi fermare il Play.
-9. Quando la finestra si chiude, nel visore vedi le persone scontornate.
-   Se vedi ancora lo sfondo, premi **Aggiorna anteprima**.
-10. Torna nella pagina **Edit**: mettila sulla traccia **V2** e lo sfondo che vuoi sulla **V1**.
+   barra spaziatrice): MaskScope raccoglie i fotogrammi (nello **Stato** vedi il conteggio).
+8. Poi il calcolo va avanti **in sottofondo, senza finestre**: lascia scorrere la clip e nel visore vedi
+   la **schermata di avanzamento** (persone in rosso, barra colorata e percentuale); nello Stato c'è la
+   stessa barra. Quando finisce, la clip mostra la persona in rosso su tutti i fotogrammi.
+   La prima volta il motore carica l'intelligenza artificiale (qualche secondo in più); poi resta
+   pronto in sottofondo per 30 minuti, così le prove successive sono molto più veloci.
 
 Nel menu **Uscita** del nodo puoi scegliere anche:
 - **Solo maschera** (bianco/nero), per usarla in altri nodi;
@@ -57,9 +52,9 @@ Per bordi più morbidi o più stretti cambia **Bordi** o **Allarga / restringi**
 
 ## Aggiornare MaskScope
 
-Nel nodo MaskScope premi **Aggiorna MaskScope**: si apre una finestra che scarica da GitHub
-l'ultima versione (pochi secondi). Quando la finestra si chiude, DaVinci si chiude e si
-riapre da solo; se il progetto non è salvato, DaVinci chiede se salvarlo: rispondi di sì. In alto nell'Inspector vedi
+Nel nodo MaskScope premi **Aggiorna MaskScope**: in pochi secondi, senza finestre, scarica da
+GitHub l'ultima versione (DaVinci resta fermo intanto). Se c'è una versione nuova DaVinci si
+chiude e si riapre da solo; se il progetto non è salvato, DaVinci chiede se salvarlo: rispondi di sì. In alto nell'Inspector vedi
 il numero di versione installato.
 
 Il repository GitHub deve essere **Pubblico**, altrimenti il download non è permesso.
@@ -71,7 +66,8 @@ Il repository GitHub deve essere **Pubblico**, altrimenti il download non è per
   (se no, rilancia installa.bat).
 - **"Non riesco a sapere quanto e' lunga la clip"**: nell'Inspector del nodo scrivi **Primo fotogramma** e
   **Ultimo fotogramma** (i numeri a sinistra e a destra della barra del tempo sotto il visore di Fusion).
-- **La finestra nera mostra un errore**: fai una foto e mandala.
+- **Lo Stato mostra un errore**: fai uno screenshot e mandalo. I dettagli del motore sono in
+  `%APPDATA%\MaskScope\motore_log.txt`.
 - **Registro dei passaggi**: Win+R, incolla `%APPDATA%\MaskScope\log.txt`, Invio.
 - **È lento**: senza scheda video NVIDIA il calcolo usa il processore. Scegli Qualità "Veloce"
   e lavora su clip corte.

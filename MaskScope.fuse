@@ -17,7 +17,7 @@ Uso:
 Richiede l'installazione fatta con installa.bat (motore in %APPDATA%\MaskScope).
 --]]--
 
-VERSIONE = "2.0"
+VERSIONE = "2.1"
 
 FuRegisterClass("MaskScope", CT_Tool, {
     REGS_Name = "MaskScope",
@@ -73,6 +73,14 @@ local leggi_intervallo   -- definita piu' in basso, usata anche dal pulsante
 local function cartella_lavoro(id)
     local tmp = self.Comp:MapPath("Temp:/"):gsub("[/\\]+$", "") .. SEP
     return tmp .. "MaskScope_" .. id
+end
+
+local function leggi_file(p)
+    local f = io.open(p, "r")
+    if not f then return nil end
+    local t = f:read("*a")
+    f:close()
+    return t
 end
 
 local function scrivi_file(p, t)
@@ -355,20 +363,24 @@ function aggiorna_maskscope()
         return
     end
     local url = "https://raw.githubusercontent.com/tankizzu/MaskScope/main/aggiorna.ps1"
+    local esito = base_motore() .. "\\aggiornamento.txt"
+    os.remove(esito)
     local ps = "$ProgressPreference='SilentlyContinue'; " ..
         "$p=Join-Path $env:TEMP 'maskscope_aggiorna.ps1'; " ..
         "try { Invoke-WebRequest -UseBasicParsing -Uri ('" .. url .. "?t=' + [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()) -OutFile $p } " ..
-        "catch { Write-Host ('ERRORE: ' + $_); Write-Host 'Il repository GitHub deve essere Pubblico.'; Read-Host 'Premi INVIO'; exit 1 }; " ..
-        "& powershell -NoProfile -ExecutionPolicy Bypass -File $p"
-    local cmd = '"start "Aggiorna MaskScope" /wait powershell -NoProfile -ExecutionPolicy Bypass -Command "' .. ps .. '""'
+        "catch { Set-Content -Path (Join-Path $env:APPDATA 'MaskScope\\aggiornamento.txt') -Value ('ERRORE: download non riuscito (' + $_ + ')'); exit 1 }; " ..
+        "& powershell -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File $p"
+    local cmd = '"start "" /wait powershell -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -Command "' .. ps .. '""'
     log("Aggiornamento: " .. cmd)
-    InStato:SetSource(Text("Aggiornamento in corso nella finestra 'Aggiorna MaskScope'..."), 0, 0)
     os.execute(cmd)
+    local r = (leggi_file(esito) or ""):gsub("%s+$", "")
     local f = io.open(base_motore() .. "\\versione.txt", "r")
     local v = f and f:read("*a"):gsub("%s+", "") or "?"
     if f then f:close() end
-    log("Aggiornamento terminato, versione scaricata: " .. v)
-    if v ~= VERSIONE then
+    log("Aggiornamento terminato: " .. r .. " (versione " .. v .. ")")
+    if r:find("^ERRORE") then
+        InStato:SetSource(Text("Aggiornamento non riuscito: " .. r), 0, 0)
+    elseif v ~= VERSIONE then
         InStato:SetSource(Text("Scaricata la versione " .. v .. ". DaVinci ora si chiude e si riapre da solo (se chiede di salvare, rispondi si)."), 0, 0)
     else
         InStato:SetSource(Text("Hai gia' l'ultima versione (" .. v .. ")."), 0, 0)
@@ -444,7 +456,7 @@ function NotifyChanged(inp, param, time)
         InChiave:SetSource(Number(self.Comp.CurrentTime or time or 0), 0, 0)
         InProvaId:SetSource(Text(id), 0, 0)
         InModo:SetSource(Number(1), 0, 0)
-        InStato:SetSource(Text("Analizzo questo fotogramma: attendi la finestra MaskScope (la prima volta ci mette di piu')..."), 0, 0)
+        InStato:SetSource(Text("Analizzo questo fotogramma: pochi secondi, DaVinci resta fermo (la prima volta di piu', carica l'intelligenza artificiale)..."), 0, 0)
     end
     if inp == InCalcola and param.Value == 1 then
         InModo:SetSource(Number(2), 0, 0)
@@ -565,18 +577,72 @@ local function punti_json(req)
     return "[" .. table.concat(punti, ", ") .. "]"
 end
 
-local function leggi_file(p)
-    local f = io.open(p, "r")
-    if not f then return nil end
-    local t = f:read("*a")
-    f:close()
-    return t
+-- motore in sottofondo, senza finestre: un "servizio" che tiene il modello caricato
+local function pythonw_motore()
+    if WINDOWS then
+        local p = base_motore() .. "\\venv\\Scripts\\pythonw.exe"
+        if esiste(p) then return p end
+    end
+    return python_motore()
 end
 
--- lancia il motore SAM 2 in una finestra con l'avanzamento, e aspetta
+local function servizio_acceso()
+    local t = leggi_file(base_motore() .. SEP .. "servizio_vivo.txt")
+    local v = t and tonumber((t:match("^(%S+)") or ""):gsub(",", "."), 10)
+    return v ~= nil and (os.time() - v) < 10
+end
+
+local ULTIMO_AVVIO_SERVIZIO = 0
+local function accendi_servizio()
+    if servizio_acceso() or os.time() - ULTIMO_AVVIO_SERVIZIO < 60 then return end
+    ULTIMO_AVVIO_SERVIZIO = os.time()
+    local script = base_motore() .. SEP .. "maskscope_motore.py"
+    local cmd
+    if WINDOWS then
+        cmd = string.format('"start "" "%s" "%s" --servizio"', pythonw_motore(), script)
+    else
+        cmd = string.format('"%s" "%s" --servizio >/dev/null 2>&1 &', pythonw_motore(), script)
+    end
+    log("Accendo il servizio: " .. cmd)
+    os.execute(cmd)
+end
+
+-- a lavoro finito (o fallito): segna il risultato per il nodo
+local function chiudi_lavoro(dir)
+    local err = leggi_file(dir .. "_errore.txt")
+    if err then
+        log("Errore del motore: " .. err)
+        scrivi_file(dir .. "_errore_motore", err)
+    end
+    os.remove(dir .. "_in_corso")
+    if not esiste(dir .. "_matte" .. SEP .. "fatto.txt") then
+        if not err then scrivi_file(dir .. "_errore_motore", "il motore si e' fermato (vedi motore_log.txt in %APPDATA%\\MaskScope)") end
+        scrivi_file(dir .. "_fallito", "1")
+    end
+    pcall(function() InVersione:SetSource(Number(os.time()), 0, 0) end)
+end
+
+-- avanzamento letto dal file del motore: percentuale, testo
+local function leggi_progresso(dir)
+    local t = leggi_file(dir .. "_progresso.txt")
+    if not t then return 0, "In attesa del motore" end
+    local perc, testo = t:match("^(%d+)|([^|]*)")
+    return tonumber(perc) or 0, testo or ""
+end
+
+local function barra_testo(perc)
+    local pieni = math.floor(perc / 5 + 0.5)
+    return "[" .. string.rep("#", pieni) .. string.rep("-", 20 - pieni) .. "] " .. perc .. "%"
+end
+
+local ULTIMA_PERC = {}
+
+local function lettere(n)
+    return (string.format("%03d", n):gsub("%d", function(c) return string.char(97 + tonumber(c)) end))
+end
+
 local function avvia_motore(req, dir, s, tot, src, anteprima)
-    if not anteprima then pcall(ferma_play) end
-    local frames = dir .. "_t"          -- fotogrammi salvati da DaVinci: <prefisso><tempo>.jpg
+    local frames = dir .. "_t"          -- fotogrammi salvati: <prefisso><tempo>.ppm
     local uscita = dir .. "_matte"      -- creata dal motore
     local chiave = math.floor(InChiave:GetValue(req).Value + 0.5)
     local punti = leggi_file(dir .. "_punti.json") or punti_json(req)
@@ -599,50 +665,28 @@ local function avvia_motore(req, dir, s, tot, src, anteprima)
         '"allarga": ' .. math.floor(InAllarga:GetValue(req).Value) .. ", " ..
         '"pulizia": ' .. ((InPulizia:GetValue(req).Value == 1) and "true" or "false") .. "}")
 
-    scrivi_file(dir .. "_in_corso", "1")
-    InStato:SetSource(Text("Calcolo in corso nella finestra MaskScope (puo' essere dietro DaVinci)..."), 0, 0)
-    local script = base_motore() .. SEP .. "maskscope_motore.py"
-    local cmd
-    if WINDOWS then
-        cmd = string.format('"start "MaskScope" /wait "%s" "%s" "%s""',
-            python_motore(), script, dir .. "_lavoro.json")
-    else
-        cmd = string.format('"%s" "%s" "%s"', python_motore(), script, dir .. "_lavoro.json")
-    end
-    os.remove(dir .. "_avviato.txt")
     os.remove(dir .. "_errore.txt")
-    log("Avvio motore: " .. cmd)
-    local r = os.execute(cmd)
-    log("Motore terminato (" .. tostring(r) .. "), partito: " .. tostring(esiste(dir .. "_avviato.txt")) ..
-        ", maschere pronte: " .. tostring(esiste(uscita .. SEP .. "fatto.txt")))
-
-    -- la finestra non e' partita: avvio diretto, senza finestra, salvando l'output nel registro
-    if not esiste(dir .. "_avviato.txt") then
-        local diretto = string.format('"%s" "%s" "%s" --silenzioso', python_motore(), script, dir .. "_lavoro.json")
-        if WINDOWS then diretto = '"' .. diretto .. '"' end
-        log("La finestra non si e' aperta: avvio diretto " .. diretto)
-        InStato:SetSource(Text("Calcolo in corso (senza finestra): attendi, DaVinci resta fermo..."), 0, 0)
-        local h = io.popen(diretto .. " 2>&1")
-        if h then
-            local out = h:read("*a") or ""
-            h:close()
-            scrivi_file(dir .. "_motore_output.txt", out)
-            log("Uscita motore (ultime righe): " .. out:sub(-600))
-        else
-            log("Avvio diretto non riuscito")
-        end
+    os.remove(dir .. "_progresso.txt")
+    scrivi_file(dir .. "_in_corso", tostring(os.time()))
+    accendi_servizio()
+    local nome = dir:match("[^\\/]+$") or tostring(os.time())
+    scrivi_file(base_motore() .. SEP .. "coda_" .. nome .. ".txt", dir .. "_lavoro.json")
+    log("Lavoro in coda: " .. nome .. (anteprima and " (prova)" or ""))
+    if not anteprima then
+        -- tutta la clip: il calcolo va avanti da solo, il nodo mostra l'avanzamento mentre la clip scorre
+        InStato:SetSource(Text("Calcolo avviato " .. barra_testo(0) .. ". Lascia scorrere la clip per vedere l'avanzamento."), 0, 0)
+        return
     end
-    local err = leggi_file(dir .. "_errore.txt")
-    if err then
-        log("Errore del motore: " .. err)
-        scrivi_file(dir .. "_errore_motore", err)
+    -- prova su un fotogramma: aspetto qui (pochi secondi; la prima volta il modello si carica)
+    local inizio = os.time()
+    while true do
+        if esiste(uscita .. SEP .. "fatto.txt") or esiste(dir .. "_errore.txt") then break end
+        local passati = os.time() - inizio
+        if passati > 600 or (passati > 90 and not servizio_acceso()) then break end
+        for _ = 1, 200000 do end   -- piccola pausa
     end
-    os.remove(dir .. "_in_corso")
-    if not esiste(uscita .. SEP .. "fatto.txt") then
-        scrivi_file(dir .. "_fallito", "1")
-    end
-    -- fa ricalcolare i fotogrammi gia' mostrati, cosi' compare la maschera
-    pcall(function() InVersione:SetSource(Number(os.time()), 0, 0) end)
+    log("Prova finita in " .. (os.time() - inizio) .. " s")
+    chiudi_lavoro(dir)
 end
 
 -- raccoglie il fotogramma corrente; quando ci sono tutti, avvia il motore
@@ -881,8 +925,26 @@ process_vero = function(req)
     local fatto = dir .. "_matte" .. SEP .. "fatto.txt"
     if not esiste(fatto) then
         if esiste(dir .. "_in_corso") then
-            OutImage:Set(req, src)
-            return
+            local avvio = tonumber(leggi_file(dir .. "_in_corso") or "") or os.time()
+            if esiste(dir .. "_errore.txt") or (os.time() - avvio > 120 and not servizio_acceso()) then
+                chiudi_lavoro(dir)
+            else
+                local perc, testo = leggi_progresso(dir)
+                if ULTIMA_PERC[dir] ~= perc then   -- percentuale cambiata: DaVinci deve ridisegnare
+                    ULTIMA_PERC[dir] = perc
+                    pcall(function() InVersione:SetSource(Number(os.time() + perc / 1000), 0, 0) end)
+                end
+                InStato:SetSource(Text("CALCOLO " .. barra_testo(perc) .. "  " .. testo ..
+                    ". Lascia scorrere la clip (Play) per vedere l'avanzamento."), 0, 0)
+                local out = src
+                local f = dir .. "_schermata_" .. lettere(perc) .. ".jpg"
+                if esiste(f) then
+                    local ok, img = pcall(carica_matte, f)
+                    if ok and img and img.Width == src.Width and img.Height == src.Height then out = img end
+                end
+                OutImage:Set(req, out)
+                return
+            end
         end
         if esiste(dir .. "_fallito") then
             local err = leggi_file(dir .. "_errore_motore")
@@ -898,6 +960,11 @@ process_vero = function(req)
         end
     end
 
+    if not esiste(dir .. "_visto.txt") then
+        scrivi_file(dir .. "_visto.txt", "1")
+        log("Maschere pronte: lavoro " .. id)
+        pcall(function() InVersione:SetSource(Number(os.time() + 0.5), 0, 0) end)
+    end
     local s = 0
     local fi = io.open(dir .. "_inizio.txt", "r")
     if fi then s = tonumber(fi:read("*a")) or 0 fi:close() end

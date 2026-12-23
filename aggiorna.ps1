@@ -8,10 +8,14 @@ $base  = 'https://raw.githubusercontent.com/tankizzu/MaskScope/main'
 $dest  = Join-Path $env:APPDATA 'MaskScope'
 $fuses = Join-Path $env:APPDATA 'Blackmagic Design\DaVinci Resolve\Support\Fusion\Fuses'
 
+$esito = Join-Path $dest 'aggiornamento.txt'
 try {
     Write-Host ''
     Write-Host '  Aggiorno MaskScope...'
     New-Item -ItemType Directory -Force -Path $dest, $fuses | Out-Null
+    $prima = ''
+    $fv = Join-Path $dest 'versione.txt'
+    if (Test-Path $fv) { $prima = (Get-Content $fv -Raw).Trim() }
 
     $files = [ordered]@{
         'MaskScope.fuse'      = $fuses
@@ -41,12 +45,21 @@ try {
     $v = (Get-Content (Join-Path $dest 'versione.txt') -Raw).Trim()
     Write-Host ''
     Write-Host ('  FATTO: MaskScope versione ' + $v)
+    Set-Content -Path $esito -Value ('OK ' + $v)
+
+    # spengo il servizio del motore: alla prossima richiesta riparte con i file nuovi
+    $vivo = Join-Path $dest 'servizio_vivo.txt'
+    if (Test-Path $vivo) {
+        $pidServizio = ((Get-Content $vivo -Raw).Trim() -split '\s+')[1]
+        if ($pidServizio) { Stop-Process -Id ([int]$pidServizio) -Force -ErrorAction SilentlyContinue }
+        Remove-Item $vivo -Force -ErrorAction SilentlyContinue
+    }
 
     # riavvio automatico di DaVinci: un aiutante invisibile aspetta che questa finestra
     # si chiuda (finche' e' aperta DaVinci e' bloccato), poi chiude DaVinci in modo
     # normale (se il progetto non e' salvato, DaVinci chiede se salvarlo) e lo riapre
     $resolve = Get-Process -Name 'Resolve' -ErrorAction SilentlyContinue | Select-Object -First 1
-    if ($resolve) {
+    if ($resolve -and $v -ne $prima) {
         $exe = $resolve.Path
         if (-not $exe) { $exe = Join-Path $env:ProgramFiles 'Blackmagic Design\DaVinci Resolve\Resolve.exe' }
         $aiutante = @"
@@ -69,14 +82,12 @@ Start-Process -FilePath '$exe'
         Write-Host '  Se ti chiede di salvare il progetto, rispondi di si.'
     }
     else {
-        Write-Host '  Chiudi e riapri DaVinci Resolve per usare la nuova versione.'
+        Write-Host '  Nessun riavvio necessario.'
     }
-    Start-Sleep -Seconds 5
 }
 catch {
     Write-Host ''
     Write-Host ('  ERRORE: ' + $_)
-    Write-Host '  Se dice 404: il repository GitHub deve essere Pubblico.'
-    Read-Host '  Premi INVIO per chiudere'
+    Set-Content -Path $esito -Value ('ERRORE: ' + $_) -ErrorAction SilentlyContinue
     exit 1
 }
