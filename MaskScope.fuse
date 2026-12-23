@@ -17,7 +17,7 @@ Uso:
 Richiede l'installazione fatta con installa.bat (motore in %APPDATA%\MaskScope).
 --]]--
 
-VERSIONE = "2.8"
+VERSIONE = "2.9"
 
 FuRegisterClass("MaskScope", CT_Tool, {
     REGS_Name = "MaskScope",
@@ -1003,7 +1003,24 @@ end
 
 local process_vero
 
+-- mirini visibili secondo le caselle spuntate: controllato a ogni disegno, cosi' riappaiono
+-- anche se DaVinci ha perso lo stato (riapertura del progetto, aggiornamento, pagina Edit)
+MIRINI_VISTI = MIRINI_VISTI or {}
+local function sistema_mirini(req)
+    local function uno(chiave, casella, mirino)
+        local ok, v = pcall(function() return casella:GetValue(req).Value == 1 end)
+        if ok and MIRINI_VISTI[chiave] ~= v then
+            MIRINI_VISTI[chiave] = v
+            pcall(function() mirino:SetAttrs({ PC_Visible = v, IC_Visible = v }) end)
+        end
+    end
+    for i = 1, N_PERSONE do uno("p" .. i, InAttiva[i], InPersona[i]) end
+    for i = 1, N_PIU do uno("a" .. i, InPiuAttivo[i], InPiu[i]) end
+    for i = 1, N_ESCLUSI do uno("e" .. i, InEscludiAttivo[i], InEscludi[i]) end
+end
+
 function Process(req)
+    pcall(sistema_mirini, req)
     -- richieste di sola anteprima delle dimensioni: niente calcoli
     local okp, pre = pcall(function() return req:IsPreCalc() end)
     if okp and pre then
