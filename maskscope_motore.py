@@ -217,6 +217,25 @@ def main(percorso_lavoro):
         cv2.imwrite(os.path.join(uscita, f"m_{int(os.path.splitext(nome)[0]):05d}.png"), alpha)
         print(f"\r  {i + 1}/{n}", end="", flush=True)
     print()
+    if job.get("anteprima"):
+        # fase 1: immagine di prova, persona colorata di rosso con il contorno e i mirini
+        img = cv2.imread(os.path.join(cartella, nomi[chiave]))
+        if (W, H) != (w, h):
+            img = cv2.resize(img, (W, H), interpolation=cv2.INTER_LINEAR)
+        a = cv2.imread(os.path.join(uscita, f"m_{int(os.path.splitext(nomi[chiave])[0]):05d}.png"), 0)
+        a = a.astype(np.float32)[..., None] / 255.0
+        rosso = np.array([40, 40, 255], np.float32)
+        prova = (img.astype(np.float32) * (1 - 0.55 * a) + rosso * 0.55 * a).clip(0, 255).astype(np.uint8)
+        contorni, _ = cv2.findContours((a[..., 0] > 0.5).astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        cv2.drawContours(prova, contorni, -1, (0, 255, 255), max(2, W // 640))
+        sx, sy = W / w, H / h
+        for o, pts in punti.items():
+            for x, y, l in pts:
+                cv2.drawMarker(prova, (int(x * sx), int(y * sy)), (0, 255, 0) if l == 1 else (255, 0, 0),
+                               cv2.MARKER_CROSS, max(24, W // 25), max(2, W // 480))
+        cv2.imwrite(os.path.join(uscita, "prova.png"), prova)
+        if not contorni:
+            print("ATTENZIONE: nessuna persona trovata sotto i mirini.")
     with open(os.path.join(uscita, "fatto.txt"), "w") as f:
         f.write(str(n))
     # i fotogrammi non servono piu': restano solo le maschere (il risultato)

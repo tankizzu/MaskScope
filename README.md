@@ -24,10 +24,14 @@ Dietro le quinte usa **SAM 2** di Meta (gratuito e open source), che l'installat
 3. Clicca sulla linea tra **MediaIn1** e **MediaOut1**, premi **Shift+Spazio**, scrivi **MaskScope**
    e premi Invio: il nodo viene inserito tra i due.
 4. Clic sul nodo MaskScope: a destra (Inspector) vedi i comandi. Nel visore compare un **mirino**.
-5. Vai su un fotogramma in cui le persone si vedono bene e **trascina il mirino sopra la persona**.
+5. Vai su un fotogramma in cui le persone si vedono bene e **trascina il mirino sul busto della persona** (non sul viso, se no prende solo la testa).
    - Altre persone: spunta **Persona 2**, **Persona 3**, ... e trascina i loro mirini.
    - Se viene preso qualcosa che non c'entra: spunta **Escludi zona 1** e metti quel mirino sopra.
-6. Scegli **Qualità** e **Bordi** (Precisi = capelli e dettagli) e premi **Calcola maschera**.
+6. Premi **1. Prova sul fotogramma**: dopo qualche secondo (la prima volta di più) nel visore la
+   persona trovata diventa **rossa** con il contorno giallo. Se non va bene, sposta i mirini o usa
+   Escludi zona e premi di nuovo **1. Prova**.
+6b. Se la prova va bene, scegli **Qualità** e **Bordi** (Precisi = capelli e dettagli) e premi
+   **2. Ritaglia tutta la clip**.
 7. Premi **Play** (barra spaziatrice) e lascia scorrere la clip **fino alla fine**: MaskScope raccoglie
    i fotogrammi mentre scorrono. Nel riquadro **Stato** vedi il conteggio (es. "Raccolgo i fotogrammi: 40/120").
    Arrivato in fondo parte da solo, anche se DaVinci ha saltato qualche fotogramma.
@@ -44,7 +48,7 @@ Nel menu **Uscita** del nodo puoi scegliere anche:
 - **Solo maschera** (bianco/nero), per usarla in altri nodi;
 - **Sfondo senza le persone**, per lavorare solo sullo sfondo.
 
-Per correggere: sposta i mirini (anche su un altro fotogramma) e premi di nuovo **Calcola maschera**.
+Per correggere: sposta i mirini (anche su un altro fotogramma) e premi di nuovo **1. Prova** e poi **2. Ritaglia tutta la clip**.
 Per bordi più morbidi o più stretti cambia **Bordi** o **Allarga / restringi** e ricalcola.
 
 ## Aggiornare MaskScope

@@ -7,15 +7,15 @@ Uso:
   1. Pagina Edit: seleziona la clip, poi vai nella pagina Fusion.
   2. Shift+Spazio, cerca "MaskScope" e inseriscilo tra MediaIn e MediaOut.
   3. Vai su un fotogramma dove le persone si vedono bene.
-  4. Nell'Inspector spunta le persone che vuoi e trascina i loro mirini sopra di loro nel visore.
-     (Facoltativo: "Escludi" su cio' che non deve essere preso.)
-  5. Premi "Calcola maschera". Si apre una finestra con l'avanzamento: aspetta che finisca.
-  6. Fatto: in timeline la clip ha le persone su sfondo trasparente.
+  4. Spunta le persone che vuoi e metti i loro mirini sul BUSTO di ognuna, nel visore.
+     (Facoltativo: "Escludi zona" su cio' che non deve essere preso.)
+  5. Premi "1. Prova sul fotogramma": dopo qualche secondo la persona trovata diventa ROSSA.
+  6. Se va bene premi "2. Ritaglia tutta la clip" e poi PLAY fino alla fine della clip.
 
 Richiede l'installazione fatta con installa.bat (motore in %APPDATA%\MaskScope).
 --]]--
 
-VERSIONE = "1.5"
+VERSIONE = "1.6"
 
 FuRegisterClass("MaskScope", CT_Tool, {
     REGS_Name = "MaskScope",
@@ -220,7 +220,15 @@ function Create()
         INP_External = false,
     })
 
-    InCalcola = self:AddInput("Calcola maschera", "Calcola", {
+    InProva = self:AddInput("1. Prova sul fotogramma", "Prova", {
+        LINKID_DataType = "Number",
+        INPID_InputControl = "ButtonControl",
+        INP_External = false,
+        INP_Passive = true,
+        INP_DoNotifyChanged = true,
+    })
+
+    InCalcola = self:AddInput("2. Ritaglia tutta la clip", "Calcola", {
         LINKID_DataType = "Number",
         INPID_InputControl = "ButtonControl",
         INP_External = false,
@@ -246,6 +254,17 @@ function Create()
         INPS_DefaultText = "",
         IC_Visible = false,
         INP_External = false,
+    })
+    InProvaId = self:AddInput("ProvaId", "ProvaId", {
+        LINKID_DataType = "Text",
+        INPID_InputControl = "TextEditControl",
+        INPS_DefaultText = "",
+        IC_Visible = false,
+        INP_External = false,
+    })
+    InModo = self:AddInput("Modo", "Modo", {
+        LINKID_DataType = "Number", INPID_InputControl = "SliderControl",
+        INP_Default = 0, IC_Visible = false, INP_External = false,
     })
     InPrimo = self:AddInput("Primo fotogramma (-1 = automatico)", "Primo", {
         LINKID_DataType = "Number",
@@ -370,7 +389,24 @@ function NotifyChanged(inp, param, time)
     if inp == InAggiorna and param.Value == 1 then
         InVersione:SetSource(Number(os.time()), 0, 0)
     end
+    if inp == InProva and param.Value == 1 then
+        if not esiste(python_motore()) then
+            InStato:SetSource(Text("Motore non installato: esegui prima installa.bat"), 0, 0)
+            return
+        end
+        local id = os.date("%Y%m%d_%H%M%S") .. "_" .. tostring(math.random(1000, 9999))
+        log("Pulsante Prova premuto (fotogramma " .. tostring(self.Comp.CurrentTime) .. ", prova " .. id .. ")")
+        local ok_v, vecchio = pcall(function() return InProvaId:GetSource(time).Value end)
+        if ok_v and type(vecchio) == "string" and vecchio ~= "" and vecchio ~= id then
+            scrivi_file(cartella_lavoro(id) .. "_vecchio.txt", cartella_lavoro(vecchio))
+        end
+        InChiave:SetSource(Number(self.Comp.CurrentTime or time or 0), 0, 0)
+        InProvaId:SetSource(Text(id), 0, 0)
+        InModo:SetSource(Number(1), 0, 0)
+        InStato:SetSource(Text("Analizzo questo fotogramma: attendi la finestra MaskScope (la prima volta ci mette di piu')..."), 0, 0)
+    end
     if inp == InCalcola and param.Value == 1 then
+        InModo:SetSource(Number(2), 0, 0)
         -- mirini visibili solo per le caselle spuntate
         for i = 1, N_PERSONE do
             pcall(function() local on = InAttiva[i]:GetSource(time).Value == 1
@@ -481,7 +517,7 @@ local function leggi_file(p)
 end
 
 -- lancia il motore SAM 2 in una finestra con l'avanzamento, e aspetta
-local function avvia_motore(req, dir, s, tot, src)
+local function avvia_motore(req, dir, s, tot, src, anteprima)
     local frames = dir .. "_t"          -- fotogrammi salvati da DaVinci: <prefisso><tempo>.jpg
     local uscita = dir .. "_matte"      -- creata dal motore
     local chiave = math.floor(InChiave:GetValue(req).Value + 0.5)
@@ -491,6 +527,7 @@ local function avvia_motore(req, dir, s, tot, src)
     scrivi_file(dir .. "_lavoro.json", "{" ..
         '"prefisso": ' .. json_str(frames) .. ", " ..
         '"inizio": ' .. s .. ", " ..
+        '"anteprima": ' .. (anteprima and "true" or "false") .. ", " ..
         '"larghezza": ' .. math.floor(src.Width) .. ", " ..
         '"altezza": ' .. math.floor(src.Height) .. ", " ..
         '"cartella": ' .. json_str(dir .. "_frames") .. ", " ..
@@ -747,11 +784,49 @@ function Process(req)
     end
 end
 
+local function process_prova(req, src)
+    local id = InProvaId:GetValue(req).Value or ""
+    local dir = cartella_lavoro(id)
+    local t = math.floor(req.Time + 0.5)
+    local chiave = math.floor(InChiave:GetValue(req).Value + 0.5)
+    if t ~= chiave then
+        OutImage:Set(req, src)
+        InStato:SetSource(Text("La prova e' sul fotogramma " .. chiave .. ": torna li' per vederla, oppure premi 1. Prova su questo fotogramma."), 0, 0)
+        return
+    end
+    local fatto = dir .. "_matte" .. SEP .. "fatto.txt"
+    if not esiste(fatto) then
+        if esiste(dir .. "_in_corso") then OutImage:Set(req, src) return end
+        if esiste(dir .. "_fallito") then
+            local err = leggi_file(dir .. "_errore_motore")
+            InStato:SetSource(Text(err and ("ERRORE motore: " .. err) or "Prova non riuscita. Premi di nuovo 1. Prova sul fotogramma."), 0, 0)
+            OutImage:Set(req, src)
+            return
+        end
+        scrivi_file(dir .. "_punti.json", punti_json(req))
+        scrivi_file(dir .. "_inizio.txt", tostring(t))
+        if not salva_fotogramma(dir, t, req, src, t, t) then
+            error("Non riesco a salvare il fotogramma [motivo: " .. ULTIMO_ERRORE_SALVA .. "]", 0)
+        end
+        avvia_motore(req, dir, t, 1, src, true)
+        if not esiste(fatto) then OutImage:Set(req, src) return end
+    end
+    local img = carica_matte(dir .. "_matte" .. SEP .. "prova.png")
+    if not img then OutImage:Set(req, src) return end
+    InStato:SetSource(Text("PROVA: la parte ROSSA e' quella che verra' tenuta. Se va bene premi 2. Ritaglia tutta la clip. " ..
+        "Se no sposta i mirini (sul busto), aggiungi persone o usa Escludi zona, e premi di nuovo 1. Prova."), 0, 0)
+    OutImage:Set(req, img)
+end
+
 process_vero = function(req)
     local src = InImage:GetValue(req)
+    if InModo:GetValue(req).Value == 1 and (InProvaId:GetValue(req).Value or "") ~= "" then
+        process_prova(req, src)
+        return
+    end
     local id = InLavoro:GetValue(req).Value or ""
     if id == "" then
-        InStato:SetSource(Text("Spunta le persone, mettici sopra i mirini e premi Calcola maschera."), 0, 0)
+        InStato:SetSource(Text("Metti il mirino sul busto della persona e premi 1. Prova sul fotogramma."), 0, 0)
         OutImage:Set(req, src)
         return
     end
@@ -766,7 +841,7 @@ process_vero = function(req)
         if esiste(dir .. "_fallito") then
             local err = leggi_file(dir .. "_errore_motore")
             InStato:SetSource(Text(err and ("ERRORE motore: " .. err)
-                or "Calcolo non riuscito o annullato. Premi di nuovo Calcola maschera."), 0, 0)
+                or "Calcolo non riuscito o annullato. Premi di nuovo 2. Ritaglia tutta la clip."), 0, 0)
             OutImage:Set(req, src)
             return
         end
@@ -786,7 +861,7 @@ process_vero = function(req)
         OutImage:Set(req, src)
         return
     end
-    InStato:SetSource(Text("Fatto. Se vedi ancora lo sfondo premi Aggiorna anteprima. Per rifare: sposta i mirini e premi Calcola maschera."), 0, 0)
+    InStato:SetSource(Text("Fatto. Se vedi ancora lo sfondo premi Aggiorna anteprima. Per rifare: sposta i mirini e premi 2. Ritaglia tutta la clip."), 0, 0)
 
     -- adatta la maschera alla dimensione dell'immagine (es. proxy)
     if m.Width ~= src.Width or m.Height ~= src.Height then
