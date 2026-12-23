@@ -17,7 +17,7 @@ Uso:
 Richiede l'installazione fatta con installa.bat (motore in %APPDATA%\MaskScope).
 --]]--
 
-VERSIONE = "2.7"
+VERSIONE = "2.8"
 
 FuRegisterClass("MaskScope", CT_Tool, {
     REGS_Name = "MaskScope",
@@ -229,6 +229,17 @@ function Create()
         { CCS_AddString = "Buona" },
         { CCS_AddString = "Ottima" },
         { CCS_AddString = "Massima (lenta)" },
+    })
+
+    InRisoluzione = self:AddInput("Risoluzione del taglio", "Risoluzione", {
+        LINKID_DataType = "Number",
+        INPID_InputControl = "ComboControl",
+        INP_Integer = true,
+        INP_Default = 0,
+        INP_External = false,
+        { CCS_AddString = "Normale (1024 px, veloce)" },
+        { CCS_AddString = "Doppia (2048 px, bordi piu' precisi)" },
+        { CCS_AddString = "Piena (come il video, la piu' lenta)" },
     })
 
     InBordi = self:AddInput("Bordi", "Bordi", {
@@ -825,10 +836,10 @@ end
 
 -- piano B: scrivo io il fotogramma (formato PPM), leggendo i pixel uno a uno.
 -- Lo rimpicciolisco a massimo 1024 di larghezza: SAM 2 lavora comunque a 1024.
-local function salva_ppm(percorso, img, maschera)
+local function salva_ppm(percorso, img, maschera, limite)
     local W, H = img.Width, img.Height
     if not W or not H or W < 1 or H < 1 then error("immagine vuota", 0) end
-    local passo = math.max(1, math.ceil(W / 1024))
+    local passo = math.max(1, math.ceil(W / (limite or 1024)))
     local w, h = math.floor(W / passo), math.floor(H / passo)
     local tmp = percorso .. ".part"
     local f = assert(io.open(tmp, "wb"))
@@ -872,7 +883,10 @@ end
 local function salva_fotogramma(dir, t, req, src, s, e)
     local b = dir .. "_t" .. tostring(t)
     ULTIMO_ERRORE_SALVA = ""
-    local ok, err = pcall(salva_ppm, b .. ".ppm", src)
+    local scelta = 0
+    pcall(function() scelta = InRisoluzione:GetValue(req).Value end)
+    local limite = ({ [0] = 1024, [1] = 2048, [2] = 100000 })[math.floor(scelta + 0.5)] or 1024
+    local ok, err = pcall(salva_ppm, b .. ".ppm", src, false, limite)
     if ok and file_fotogramma(dir, t) then return true end
     log("Salvataggio interno PPM del fotogramma " .. t .. ": " .. tostring(err))
     ULTIMO_ERRORE_SALVA = "PPM: " .. tostring(err)

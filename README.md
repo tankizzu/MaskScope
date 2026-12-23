@@ -45,6 +45,17 @@ Dietro le quinte usa **SAM 2** di Meta (gratuito e open source), che l'installat
    La prima volta il motore carica l'intelligenza artificiale (qualche secondo in più); poi resta
    pronto in sottofondo per 30 minuti, così le prove successive sono molto più veloci.
 
+## Risoluzione del taglio
+
+Nel menu **Risoluzione del taglio** scegli su quanti pixel lavora MaskScope:
+
+- **Normale (1024 px)**: veloce, va bene per la maggior parte dei video;
+- **Doppia (2048 px)**: bordi più precisi (dita, capelli); la raccolta dei fotogrammi è circa 3-4 volte più lenta;
+- **Piena**: alla risoluzione del video, la più precisa e la più lenta (un video 4K richiede molto tempo e memoria).
+
+L'IA riconosce la persona sempre a circa 1024 pixel; la risoluzione più alta serve per rifinire il
+bordo sul dettaglio vero del video invece che su un'immagine rimpicciolita.
+
 ## Aggiornamenti automatici
 
 Dalla versione 2.5 MaskScope controlla da solo se c'è una versione nuova (al massimo ogni 6 ore,
