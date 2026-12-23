@@ -2,6 +2,8 @@
 # Scarica l'ultima versione da GitHub e la mette al posto giusto.
 # Lanciato dal pulsante "Aggiorna MaskScope" del nodo in DaVinci.
 
+param([switch]$Auto)   # -Auto: controllo silenzioso all'avvio, senza riavviare DaVinci
+
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $base  = 'https://raw.githubusercontent.com/tankizzu/MaskScope/main'
@@ -17,6 +19,13 @@ try {
     $prima = ''
     $fv = Join-Path $dest 'versione.txt'
     if (Test-Path $fv) { $prima = (Get-Content $fv -Raw).Trim() }
+
+    if ($Auto) {
+        # controllo leggero: scarico tutto solo se su GitHub c'e' una versione diversa
+        $remota = (Invoke-WebRequest -UseBasicParsing -Uri ($base + '/versione.txt?t=' + [DateTimeOffset]::UtcNow.ToUnixTimeSeconds())).Content
+        if ($remota -is [byte[]]) { $remota = [Text.Encoding]::UTF8.GetString($remota) }
+        if ($remota.Trim() -eq $prima) { exit 0 }
+    }
 
     $files = [ordered]@{
         'MaskScope.fuse'      = $fuses
@@ -56,6 +65,12 @@ try {
     Write-Host ''
     Write-Host ('  FATTO: MaskScope versione ' + $v)
     Set-Content -Path $esito -Value ('OK ' + $v)
+
+    if ($Auto) {
+        # aggiornamento silenzioso: niente riavvio, il nuovo MaskScope parte al prossimo avvio di DaVinci
+        Set-Content -Path $esito -Value ('NUOVA ' + $v)
+        exit 0
+    }
 
     # spengo il servizio del motore: alla prossima richiesta riparte con i file nuovi
     $vivo = Join-Path $dest 'servizio_vivo.txt'

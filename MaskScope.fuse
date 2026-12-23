@@ -17,7 +17,7 @@ Uso:
 Richiede l'installazione fatta con installa.bat (motore in %APPDATA%\MaskScope).
 --]]--
 
-VERSIONE = "2.4"
+VERSIONE = "2.5"
 
 FuRegisterClass("MaskScope", CT_Tool, {
     REGS_Name = "MaskScope",
@@ -372,9 +372,41 @@ function Create()
         LINKID_DataType = "Image",
         LINK_Main = 1,
     })
+
+    pcall(controllo_automatico)
+    local ok, avviso = pcall(avviso_aggiornamento)
+    if ok and avviso then pcall(function() InStato:SetAttrs({ INPS_Default = avviso }) end) end
 end
 
 -- scarica l'ultima versione da GitHub (tankizzu/MaskScope) e la installa
+-- controllo automatico degli aggiornamenti: al massimo ogni 6 ore, in sottofondo,
+-- senza riavviare DaVinci (la versione nuova si attiva al prossimo avvio)
+CONTROLLO_FATTO = CONTROLLO_FATTO or false
+function controllo_automatico()
+    if CONTROLLO_FATTO or not WINDOWS then return end
+    CONTROLLO_FATTO = true
+    local segno = base_motore() .. "\\ultimo_controllo.txt"
+    local ultimo = tonumber((leggi_file(segno) or ""):match("(%d+)") or "") or 0
+    if os.time() - ultimo < 6 * 3600 then return end
+    scrivi_file(segno, tostring(os.time()))
+    local url = "https://raw.githubusercontent.com/tankizzu/MaskScope/main/aggiorna.ps1"
+    local ps = "$ProgressPreference='SilentlyContinue'; " ..
+        "$p=Join-Path $env:TEMP 'maskscope_aggiorna_auto.ps1'; " ..
+        "try { Invoke-WebRequest -UseBasicParsing -Uri ('" .. url .. "?t=' + [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()) -OutFile $p } catch { exit 1 }; " ..
+        "& powershell -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File $p -Auto"
+    -- senza /wait: DaVinci non aspetta
+    os.execute('"start "" powershell -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -Command "' .. ps .. '""')
+    log("Controllo aggiornamenti avviato in sottofondo")
+end
+
+-- testo da mostrare se un aggiornamento automatico e' gia' stato scaricato
+function avviso_aggiornamento()
+    local r = (leggi_file(base_motore() .. SEP .. "aggiornamento.txt") or ""):match("^NUOVA%s+(%S+)")
+    if r and r ~= VERSIONE then
+        return "Scaricata la versione " .. r .. " di MaskScope: si attiva al prossimo avvio di DaVinci."
+    end
+end
+
 function aggiorna_maskscope()
     if not WINDOWS then
         InStato:SetSource(Text("L'aggiornamento automatico c'e' solo su Windows."), 0, 0)

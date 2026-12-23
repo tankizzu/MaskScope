@@ -43,6 +43,12 @@ Dietro le quinte usa **SAM 2** di Meta (gratuito e open source), che l'installat
    La prima volta il motore carica l'intelligenza artificiale (qualche secondo in più); poi resta
    pronto in sottofondo per 30 minuti, così le prove successive sono molto più veloci.
 
+## Aggiornamenti automatici
+
+Dalla versione 2.5 MaskScope controlla da solo se c'è una versione nuova (al massimo ogni 6 ore,
+quando usi il nodo) e la scarica in sottofondo, senza interromperti. La versione nuova si attiva
+al **prossimo avvio di DaVinci**. Il pulsante **Aggiorna MaskScope** resta per aggiornare subito.
+
 ## Usarlo nella pagina Edit (direttamente in timeline)
 
 MaskScope c'è anche come **effetto della pagina Edit**:
