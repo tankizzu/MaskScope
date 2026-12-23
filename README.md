@@ -35,7 +35,8 @@ Dietro le quinte usa **SAM 2** di Meta (gratuito e open source), che l'installat
    MaskScope raccoglie i fotogrammi; poi calcola. Alla fine la persona è **rossa su tutta la clip**:
    premi Play e controlla.
 6c. Se il controllo va bene premi **3. Ritaglia**: il ritaglio è immediato.
-7. Premi **Play** (barra spaziatrice) e lascia scorrere la clip **fino alla fine**: MaskScope raccoglie
+7. Durante il passo 2 la clip deve scorrere **fino alla fine** (se non è partita da sola premi **Play**,
+   barra spaziatrice): MaskScope raccoglie
    i fotogrammi mentre scorrono. Nel riquadro **Stato** vedi il conteggio (es. "Raccolgo i fotogrammi: 40/120").
    Arrivato in fondo parte da solo, anche se DaVinci ha saltato qualche fotogramma.
    Se resta fermo, premi **Avvia con i fotogrammi raccolti**.
