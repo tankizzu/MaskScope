@@ -17,7 +17,7 @@ Uso:
 Richiede l'installazione fatta con installa.bat (motore in %APPDATA%\MaskScope).
 --]]--
 
-VERSIONE = "2.2"
+VERSIONE = "2.3"
 
 FuRegisterClass("MaskScope", CT_Tool, {
     REGS_Name = "MaskScope",
@@ -34,6 +34,7 @@ FuRegisterClass("MaskScope", CT_Tool, {
 
 local N_PERSONE = 4
 local N_ESCLUSI = 2
+local CHIAVE_DA_PRENDERE = -100000
 local MODELLI = { "tiny", "small", "base", "large" }
 local BORDI = { "precisi", "morbidi", "netti" }
 
@@ -470,7 +471,9 @@ function NotifyChanged(inp, param, time)
         if ok_v and type(vecchio) == "string" and vecchio ~= "" and vecchio ~= id then
             scrivi_file(cartella_lavoro(id) .. "_vecchio.txt", cartella_lavoro(vecchio))
         end
-        InChiave:SetSource(Number(self.Comp.CurrentTime or time or 0), 0, 0)
+        -- il fotogramma della prova lo prende Process: e' quello che DaVinci sta mostrando
+        -- (funziona sia nella pagina Fusion sia come effetto nella pagina Edit)
+        InChiave:SetSource(Number(CHIAVE_DA_PRENDERE), 0, 0)
         InProvaId:SetSource(Text(id), 0, 0)
         InModo:SetSource(Number(1), 0, 0)
         InStato:SetSource(Text("Analizzo questo fotogramma: pochi secondi, DaVinci resta fermo (la prima volta di piu', carica l'intelligenza artificiale)..."), 0, 0)
@@ -494,7 +497,14 @@ function NotifyChanged(inp, param, time)
         -- nuova cartella di lavoro = nuovo calcolo; il fotogramma corrente e' quello dei mirini
         local id = os.date("%Y%m%d_%H%M%S") .. "_" .. tostring(math.random(1000, 9999))
         log("Pulsante Calcola premuto (fotogramma " .. tostring(self.Comp.CurrentTime) .. ", lavoro " .. id .. ")")
-        InChiave:SetSource(Number(self.Comp.CurrentTime or time or 0), 0, 0)
+        -- fotogramma dei mirini: quello della prova, se c'e'; altrimenti quello corrente
+        local ok_p, pid = pcall(function() return InProvaId:GetSource(time).Value end)
+        local ok_c, ch = pcall(function() return InChiave:GetSource(time).Value end)
+        local prova_ok = ok_p and type(pid) == "string" and pid ~= "" and ok_c and type(ch) == "number"
+            and ch ~= CHIAVE_DA_PRENDERE and esiste(cartella_lavoro(pid) .. "_matte" .. SEP .. "fatto.txt")
+        if not prova_ok then
+            InChiave:SetSource(Number(self.Comp.CurrentTime or time or 0), 0, 0)
+        end
         local s, e = leggi_intervallo()
         InAutoDa:SetSource(Number(s or -1), 0, 0)
         InAutoA:SetSource(Number(e or -1), 0, 0)
@@ -799,15 +809,18 @@ local function raccogli(req, dir, src)
         s, e = txt:match("(%-?%d+)%s+(%-?%d+)")
         s, e = tonumber(s), tonumber(e)
     end
-    if not s then
+    local libero = false
+    if not s and esiste(dir .. "_libero.txt") then
+        libero = true
+    elseif not s then
         s, e = intervallo(req)
-        if not s then
-            error("Non riesco a sapere quanto e' lunga la clip. Scrivi 'Primo fotogramma' e " ..
-                  "'Ultimo fotogramma' (i numeri ai lati della barra del tempo sotto il visore).", 0)
+        if s then
+            scrivi_file(dir .. "_intervallo.txt", s .. " " .. e)
+            scrivi_file(dir .. "_inizio.txt", tostring(s))
+            log("Raccolta fotogrammi da " .. s .. " a " .. e)
+        else
+            libero = true     -- lunghezza sconosciuta (es. effetto nella pagina Edit)
         end
-        scrivi_file(dir .. "_intervallo.txt", s .. " " .. e)
-        scrivi_file(dir .. "_inizio.txt", tostring(s))
-        log("Raccolta fotogrammi da " .. s .. " a " .. e)
     end
 
     local t = math.floor(req.Time + 0.5)
@@ -816,6 +829,37 @@ local function raccogli(req, dir, src)
         scrivi_file(dir .. "_punti.json", punti_json(req))
         salva_guida(dir, req)
         log("Mirini letti sul fotogramma " .. t)
+    end
+
+    if libero then
+        -- raccolgo tutto quello che passa; parto quando la clip ricomincia o con il pulsante
+        local mn, mx, ultimo
+        local lt = leggi_file(dir .. "_libero.txt")
+        if lt then
+            mn, mx, ultimo = lt:match("(%-?%d+)%s+(%-?%d+)%s+(%-?%d+)")
+            mn, mx, ultimo = tonumber(mn), tonumber(mx), tonumber(ultimo)
+        end
+        if not file_fotogramma(dir, t) and not salva_fotogramma(dir, t, req, src, t, t) then
+            error("Non riesco a salvare i fotogrammi [motivo: " .. ULTIMO_ERRORE_SALVA .. "]", 0)
+        end
+        if not mn then log("Lunghezza della clip sconosciuta: raccolgo i fotogrammi che passano") end
+        mn = mn and math.min(mn, t) or t
+        mx = mx and math.max(mx, t) or t
+        local ricominciata = ultimo and t < ultimo - 5 and (mx - mn) >= 10
+        scrivi_file(dir .. "_libero.txt", mn .. " " .. mx .. " " .. t)
+        local presenti = 0
+        for k = mn, mx do if file_fotogramma(dir, k) then presenti = presenti + 1 end end
+        local forza = InForza:GetValue(req).Value > 0
+        if not (ricominciata or forza) then
+            InStato:SetSource(Text("Raccolgo i fotogrammi: " .. presenti .. ". Lascia scorrere la clip fino alla fine; " ..
+                "poi premi 'Avvia con i fotogrammi raccolti' (o riparti dall'inizio della clip)."), 0, 0)
+            return false
+        end
+        scrivi_file(dir .. "_intervallo.txt", mn .. " " .. mx)
+        scrivi_file(dir .. "_inizio.txt", tostring(mn))
+        log("Fotogrammi raccolti (modo libero): " .. presenti .. " da " .. mn .. " a " .. mx)
+        avvia_motore(req, dir, mn, mx - mn + 1, src)
+        return true
     end
     if t >= s and t <= e and not file_fotogramma(dir, t) then
         if not salva_fotogramma(dir, t, req, src, s, e) then
@@ -912,6 +956,11 @@ local function process_prova(req, src)
     local dir = cartella_lavoro(id)
     local t = math.floor(req.Time + 0.5)
     local chiave = math.floor(InChiave:GetValue(req).Value + 0.5)
+    if chiave == CHIAVE_DA_PRENDERE then      -- primo disegno dopo il pulsante: e' questo il fotogramma
+        chiave = t
+        InChiave:SetSource(Number(t), 0, 0)
+        log("Fotogramma della prova: " .. t)
+    end
     if t ~= chiave then
         OutImage:Set(req, src)
         InStato:SetSource(Text("La prova e' sul fotogramma " .. chiave .. ": torna li' per vederla, oppure premi 1. Prova su questo fotogramma."), 0, 0)

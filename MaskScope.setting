@@ -1,0 +1,137 @@
+{
+	Tools = ordered() {
+		MaskScope = MacroOperator {
+			CtrlWZoom = false,
+			NameSet = true,
+			Inputs = ordered() {
+				MainInput1 = InstanceInput {
+					SourceOp = "MaskScope1",
+					Source = "Input",
+				},
+				Input1 = InstanceInput {
+					SourceOp = "MaskScope1",
+					Source = "Info",
+				},
+				Input2 = InstanceInput {
+					SourceOp = "MaskScope1",
+					Source = "Stato",
+				},
+				Input3 = InstanceInput {
+					SourceOp = "MaskScope1",
+					Source = "Attiva1",
+				},
+				Input4 = InstanceInput {
+					SourceOp = "MaskScope1",
+					Source = "Persona1",
+				},
+				Input5 = InstanceInput {
+					SourceOp = "MaskScope1",
+					Source = "Attiva2",
+				},
+				Input6 = InstanceInput {
+					SourceOp = "MaskScope1",
+					Source = "Persona2",
+				},
+				Input7 = InstanceInput {
+					SourceOp = "MaskScope1",
+					Source = "Attiva3",
+				},
+				Input8 = InstanceInput {
+					SourceOp = "MaskScope1",
+					Source = "Persona3",
+				},
+				Input9 = InstanceInput {
+					SourceOp = "MaskScope1",
+					Source = "Attiva4",
+				},
+				Input10 = InstanceInput {
+					SourceOp = "MaskScope1",
+					Source = "Persona4",
+				},
+				Input11 = InstanceInput {
+					SourceOp = "MaskScope1",
+					Source = "EscludiAttivo1",
+				},
+				Input12 = InstanceInput {
+					SourceOp = "MaskScope1",
+					Source = "Escludi1",
+				},
+				Input13 = InstanceInput {
+					SourceOp = "MaskScope1",
+					Source = "EscludiAttivo2",
+				},
+				Input14 = InstanceInput {
+					SourceOp = "MaskScope1",
+					Source = "Escludi2",
+				},
+				Input15 = InstanceInput {
+					SourceOp = "MaskScope1",
+					Source = "Qualita",
+				},
+				Input16 = InstanceInput {
+					SourceOp = "MaskScope1",
+					Source = "Bordi",
+				},
+				Input17 = InstanceInput {
+					SourceOp = "MaskScope1",
+					Source = "Allarga",
+				},
+				Input18 = InstanceInput {
+					SourceOp = "MaskScope1",
+					Source = "Pulizia",
+				},
+				Input19 = InstanceInput {
+					SourceOp = "MaskScope1",
+					Source = "Prova",
+				},
+				Input20 = InstanceInput {
+					SourceOp = "MaskScope1",
+					Source = "Calcola",
+				},
+				Input21 = InstanceInput {
+					SourceOp = "MaskScope1",
+					Source = "Ritaglia",
+				},
+				Input22 = InstanceInput {
+					SourceOp = "MaskScope1",
+					Source = "Uscita",
+				},
+				Input23 = InstanceInput {
+					SourceOp = "MaskScope1",
+					Source = "Primo",
+				},
+				Input24 = InstanceInput {
+					SourceOp = "MaskScope1",
+					Source = "Ultimo",
+				},
+				Input25 = InstanceInput {
+					SourceOp = "MaskScope1",
+					Source = "ForzaBtn",
+				},
+				Input26 = InstanceInput {
+					SourceOp = "MaskScope1",
+					Source = "Aggiorna",
+				},
+				Input27 = InstanceInput {
+					SourceOp = "MaskScope1",
+					Source = "AggiornaMS",
+				},
+			},
+			Outputs = {
+				MainOutput1 = InstanceOutput {
+					SourceOp = "MaskScope1",
+					Source = "Output",
+				},
+			},
+			ViewInfo = GroupInfo { Pos = { 0, 0 } },
+			Tools = ordered() {
+				MaskScope1 = Fuse.MaskScope {
+					CtrlWZoom = false,
+					NameSet = true,
+					ViewInfo = OperatorInfo { Pos = { 0, 0 } },
+				},
+			},
+		},
+	},
+	ActiveTool = "MaskScope"
+}

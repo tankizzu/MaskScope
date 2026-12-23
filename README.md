@@ -43,6 +43,23 @@ Dietro le quinte usa **SAM 2** di Meta (gratuito e open source), che l'installat
    La prima volta il motore carica l'intelligenza artificiale (qualche secondo in più); poi resta
    pronto in sottofondo per 30 minuti, così le prove successive sono molto più veloci.
 
+## Usarlo nella pagina Edit (direttamente in timeline)
+
+MaskScope c'è anche come **effetto della pagina Edit**:
+
+1. Pagina **Edit** → **Effects** (Effetti, in alto a sinistra) → **Toolbox** → **Effects** (o cerca
+   "MaskScope" nella casella di ricerca).
+2. **Trascina MaskScope sulla clip** in timeline. I comandi compaiono nell'**Inspector** (a destra),
+   nella scheda **Effects**.
+3. Per vedere e spostare i **mirini** nel visore: in basso a sinistra del visore apri il menu delle
+   sovrimpressioni e scegli **Fusion Overlay**.
+4. Poi come sempre: **1. Prova**, **2. Segui** (lascia scorrere la clip fino alla fine), **3. Ritaglia**.
+   Se MaskScope non sa quanto è lunga la clip, raccoglie i fotogrammi che passano: quando la clip è
+   finita premi **Avvia con i fotogrammi raccolti**.
+
+Nella pagina Edit non c'è l'ingresso "Maschera disegnata": per disegnare la persona usa la pagina Fusion.
+Lo **zoom e le altre modifiche dell'Inspector** restano valide sulla clip.
+
 ## Selezione a mano (disegnare la persona)
 
 Se i mirini non bastano, puoi **disegnare tu** la persona sul fotogramma di partenza, con gli

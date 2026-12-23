@@ -7,18 +7,20 @@ $ProgressPreference = 'SilentlyContinue'
 $base  = 'https://raw.githubusercontent.com/tankizzu/MaskScope/main'
 $dest  = Join-Path $env:APPDATA 'MaskScope'
 $fuses = Join-Path $env:APPDATA 'Blackmagic Design\DaVinci Resolve\Support\Fusion\Fuses'
+$effetti = Join-Path $env:APPDATA 'Blackmagic Design\DaVinci Resolve\Support\Fusion\Templates\Edit\Effects'
 
 $esito = Join-Path $dest 'aggiornamento.txt'
 try {
     Write-Host ''
     Write-Host '  Aggiorno MaskScope...'
-    New-Item -ItemType Directory -Force -Path $dest, $fuses | Out-Null
+    New-Item -ItemType Directory -Force -Path $dest, $fuses, $effetti | Out-Null
     $prima = ''
     $fv = Join-Path $dest 'versione.txt'
     if (Test-Path $fv) { $prima = (Get-Content $fv -Raw).Trim() }
 
     $files = [ordered]@{
         'MaskScope.fuse'      = $fuses
+        'MaskScope.setting'   = $effetti
         'maskscope.py'        = $dest
         'maskscope_motore.py' = $dest
         'dipendenze.txt'      = $dest

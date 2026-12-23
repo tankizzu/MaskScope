@@ -90,6 +90,8 @@ echo  [5/6] Scarico il modello che riconosce le persone...
 echo  [6/6] Aggiungo il nodo MaskScope a DaVinci Resolve...
 if not exist "%FUSES%" mkdir "%FUSES%"
 copy /y "%~dp0MaskScope.fuse" "%FUSES%\" >nul || goto errore
+if not exist "%RESOLVE%\Templates\Edit\Effects" mkdir "%RESOLVE%\Templates\Edit\Effects"
+copy /y "%~dp0MaskScope.setting" "%RESOLVE%\Templates\Edit\Effects\" >nul || goto errore
 
 echo.
 echo  ===  INSTALLAZIONE COMPLETATA  ===
