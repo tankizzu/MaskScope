@@ -1,0 +1,151 @@
+#!/usr/bin/env python3
+"""
+Motore del nodo Fusion "MaskScope" (MaskScope.fuse).
+Il nodo salva i fotogrammi della clip e un file lavoro.json, poi lancia questo script,
+che segue le persone con SAM 2 e scrive una maschera per fotogramma (m_00000.png, ...).
+
+lavoro.json:
+  {"cartella": ".../frames", "uscita": "...", "chiave": 12,
+   "punti": [{"persona": 1, "x": 0.4, "y": 0.6, "label": 1}, ...],   # x,y normalizzati Fusion (y in alto)
+   "modello": "small", "bordi": "precisi", "allarga": 0, "pulizia": true}
+"""
+
+import json
+import os
+import shutil
+import sys
+import traceback
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+
+def riempi_buchi(cartella, totale):
+    """Se DaVinci ha saltato qualche fotogramma, lo sostituisce con il piu' vicino disponibile."""
+    presenti = sorted(int(os.path.splitext(p)[0]) for p in os.listdir(cartella) if p.lower().endswith(".jpg"))
+    if not presenti or not totale:
+        return 0
+    mancanti = [i for i in range(totale) if i not in set(presenti)]
+    for i in mancanti:
+        vicino = min(presenti, key=lambda k: abs(k - i))
+        shutil.copyfile(os.path.join(cartella, f"{vicino:05d}.jpg"), os.path.join(cartella, f"{i:05d}.jpg"))
+    return len(mancanti)
+
+
+def base_lavoro(percorso_lavoro):
+    """.../MaskScope_<id>_lavoro.json -> .../MaskScope_<id> (DaVinci usa file piatti con questo prefisso)."""
+    if percorso_lavoro.endswith("_lavoro.json"):
+        return percorso_lavoro[:-len("_lavoro.json")]
+    return os.path.join(os.path.dirname(percorso_lavoro), "")
+
+
+def raccogli_fotogrammi(prefisso, cartella, totale):
+    """Sposta i fotogrammi salvati da DaVinci (prefisso00000.jpg ...) in una cartella tutta loro."""
+    os.makedirs(cartella, exist_ok=True)
+    spostati = 0
+    for k in range(totale):
+        sorgente = f"{prefisso}{k:05d}.jpg"
+        if os.path.exists(sorgente):
+            shutil.move(sorgente, os.path.join(cartella, f"{k:05d}.jpg"))
+            spostati += 1
+    return spostati
+
+
+def main(percorso_lavoro):
+    base = base_lavoro(percorso_lavoro)
+    # segnale per DaVinci: il motore e' partito
+    with open(base + "_avviato.txt", "w") as f:
+        f.write("1")
+    with open(percorso_lavoro, encoding="utf-8") as f:
+        job = json.load(f)
+
+    import cv2
+    import numpy as np
+    import maskscope as s   # rifinitura bordi, modelli, scelta GPU
+    import torch
+
+    cartella, uscita = job["cartella"], job["uscita"]
+    os.makedirs(uscita, exist_ok=True)
+    if job.get("prefisso"):
+        print(f"Fotogrammi ricevuti da DaVinci: {raccogli_fotogrammi(job['prefisso'], cartella, int(job.get('totale', 0)))}")
+    riempiti = riempi_buchi(cartella, int(job.get("totale", 0)))
+    if riempiti:
+        print(f"{riempiti} fotogrammi mancanti sostituiti con quelli vicini.")
+    nomi = sorted((p for p in os.listdir(cartella) if p.lower().endswith(".jpg")),
+                  key=lambda p: int(os.path.splitext(p)[0]))
+    n = len(nomi)
+    if n == 0:
+        raise SystemExit("Nessun fotogramma ricevuto da DaVinci.")
+    chiave = max(0, min(n - 1, int(job["chiave"])))
+    h, w = cv2.imread(os.path.join(cartella, nomi[0])).shape[:2]
+    imp = {"bordi": job.get("bordi", "precisi"), "allarga": int(job.get("allarga", 0)),
+           "pulizia": bool(job.get("pulizia", True))}
+
+    punti = {}
+    for p in job["punti"]:
+        px, py = float(p["x"]) * w, (1.0 - float(p["y"])) * h   # Fusion: origine in basso a sinistra
+        punti.setdefault(int(p["persona"]), []).append((px, py, int(p["label"])))
+    if not any(l == 1 for pts in punti.values() for *_, l in pts):
+        raise SystemExit("Nessuna persona attiva: spunta almeno 'Persona 1' e mettila sopra una persona.")
+
+    device = s.scegli_device()
+    ckpt, cfg = s.scarica_modello(job.get("modello", "small"))
+    print(f"{n} fotogrammi {w}x{h}, fotogramma chiave {chiave + 1}. Carico SAM 2 su {device}...")
+
+    autocast = (torch.autocast("cuda", dtype=torch.bfloat16)
+                if device.type == "cuda" else torch.autocast("cpu", enabled=False))
+    maschere = {}
+    with torch.inference_mode(), autocast:
+        predictor = s.build_sam2_video_predictor(cfg, ckpt, device=device)
+        state = predictor.init_state(video_path=cartella, offload_video_to_cpu=True,
+                                     offload_state_to_cpu=(device.type != "cuda"))
+        for obj, pts in sorted(punti.items()):
+            predictor.add_new_points_or_box(
+                inference_state=state, frame_idx=chiave, obj_id=obj,
+                points=np.array([[x, y] for x, y, _ in pts], dtype=np.float32),
+                labels=np.array([l for *_, l in pts], dtype=np.int32))
+
+        def salva(f, logits):
+            m = (logits > 0).any(dim=0).cpu().numpy().squeeze()   # unione di tutte le persone
+            maschere[f] = np.packbits(m)
+
+        print("Seguo le persone (avanti)...")
+        for f, _, logits in predictor.propagate_in_video(state, start_frame_idx=chiave):
+            salva(f, logits)
+            print(f"\r  {len(maschere)}/{n}", end="", flush=True)
+        if chiave > 0:
+            print("\nSeguo le persone (indietro)...")
+            for f, _, logits in predictor.propagate_in_video(state, start_frame_idx=chiave, reverse=True):
+                salva(f, logits)
+                print(f"\r  {len(maschere)}/{n}", end="", flush=True)
+        print()
+
+    print("Rifinisco i bordi...")
+    vuota = np.zeros(h * w, np.uint8)
+    for i, nome in enumerate(nomi):
+        img = cv2.imread(os.path.join(cartella, nome))
+        m = np.unpackbits(maschere[i], count=h * w) if i in maschere else vuota
+        alpha = s.rifinisci(m.reshape(h, w).astype(bool), img, imp)
+        cv2.imwrite(os.path.join(uscita, f"m_{int(os.path.splitext(nome)[0]):05d}.png"), alpha)
+        print(f"\r  {i + 1}/{n}", end="", flush=True)
+    print()
+    with open(os.path.join(uscita, "fatto.txt"), "w") as f:
+        f.write(str(n))
+    print("[COMPLETE] Fatto! Torna in DaVinci.")
+
+
+if __name__ == "__main__":
+    silenzioso = "--silenzioso" in sys.argv   # lanciato senza finestra: non aspettare INVIO
+    try:
+        main(sys.argv[1])
+    except BaseException as e:
+        msg = str(e) if isinstance(e, SystemExit) else traceback.format_exc()
+        print("\n*** ERRORE ***")
+        print(msg)
+        try:   # DaVinci mostra questo testo nel riquadro Stato
+            with open(base_lavoro(sys.argv[1]) + "_errore.txt", "w", encoding="utf-8") as f:
+                f.write(msg.strip().splitlines()[-1] if msg.strip() else "errore sconosciuto")
+        except Exception:
+            pass
+        if not silenzioso:
+            input("\nPremi INVIO per chiudere...")
+        sys.exit(1)

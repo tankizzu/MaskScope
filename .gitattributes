@@ -1,0 +1,3 @@
+# file di Windows: lasciare le terminazioni di riga cosi come sono
+*.bat -text
+*.ps1 -text

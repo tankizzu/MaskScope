@@ -1,0 +1,53 @@
+# MaskScope - aggiornamento automatico
+# Scarica l'ultima versione da GitHub e la mette al posto giusto.
+# Lanciato dal pulsante "Aggiorna MaskScope" del nodo in DaVinci.
+
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+$base  = 'https://raw.githubusercontent.com/tankizzu/MaskScope/main'
+$dest  = Join-Path $env:APPDATA 'MaskScope'
+$fuses = Join-Path $env:APPDATA 'Blackmagic Design\DaVinci Resolve\Support\Fusion\Fuses'
+
+try {
+    Write-Host ''
+    Write-Host '  Aggiorno MaskScope...'
+    New-Item -ItemType Directory -Force -Path $dest, $fuses | Out-Null
+
+    $files = [ordered]@{
+        'MaskScope.fuse'      = $fuses
+        'maskscope.py'        = $dest
+        'maskscope_motore.py' = $dest
+        'dipendenze.txt'      = $dest
+        'versione.txt'        = $dest
+        'aggiorna.ps1'        = $dest
+    }
+    $stamp = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+    foreach ($f in $files.Keys) {
+        $tmp = Join-Path $env:TEMP ('maskscope_' + $f)
+        Invoke-WebRequest -UseBasicParsing -Uri ($base + '/' + $f + '?t=' + $stamp) -OutFile $tmp
+        Move-Item -Force $tmp (Join-Path $files[$f] $f)
+        Write-Host ('    ' + $f)
+    }
+
+    # librerie aggiuntive, se una nuova versione ne richiede
+    $python = Join-Path $dest 'venv\Scripts\python.exe'
+    $uv = Get-ChildItem -Path (Join-Path $dest 'uv') -Filter 'uv.exe' -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+    $req = Join-Path $dest 'dipendenze.txt'
+    if ($uv -and (Test-Path $python) -and (Test-Path $req) -and ((Get-Content $req | Where-Object { $_ -match '\S' -and $_ -notmatch '^\s*#' }).Count -gt 0)) {
+        Write-Host '  Controllo le librerie...'
+        & $uv.FullName pip install --python $python -q -r $req
+    }
+
+    $v = (Get-Content (Join-Path $dest 'versione.txt') -Raw).Trim()
+    Write-Host ''
+    Write-Host ('  FATTO: MaskScope versione ' + $v)
+    Write-Host '  Chiudi e riapri DaVinci Resolve per usare la nuova versione.'
+    Start-Sleep -Seconds 5
+}
+catch {
+    Write-Host ''
+    Write-Host ('  ERRORE: ' + $_)
+    Write-Host '  Se dice 404: il repository GitHub deve essere Pubblico.'
+    Read-Host '  Premi INVIO per chiudere'
+    exit 1
+}

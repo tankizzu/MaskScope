@@ -1,0 +1,692 @@
+--[[--
+MaskScope - nodo Fusion per DaVinci Resolve (anche versione gratuita)
+
+Rotoscoping automatico di una o piu persone con SAM 2, direttamente nella pagina Fusion.
+
+Uso:
+  1. Pagina Edit: seleziona la clip, poi vai nella pagina Fusion.
+  2. Shift+Spazio, cerca "MaskScope" e inseriscilo tra MediaIn e MediaOut.
+  3. Vai su un fotogramma dove le persone si vedono bene.
+  4. Nell'Inspector spunta le persone che vuoi e trascina i loro mirini sopra di loro nel visore.
+     (Facoltativo: "Escludi" su cio' che non deve essere preso.)
+  5. Premi "Calcola maschera". Si apre una finestra con l'avanzamento: aspetta che finisca.
+  6. Fatto: in timeline la clip ha le persone su sfondo trasparente.
+
+Richiede l'installazione fatta con installa.bat (motore in %APPDATA%\MaskScope).
+--]]--
+
+VERSIONE = "1.1"
+
+FuRegisterClass("MaskScope", CT_Tool, {
+    REGS_Name = "MaskScope",
+    REGS_Category = "Matte",
+    REGS_OpIconString = "MSc",
+    REGS_OpDescription = "Rotoscoping automatico di persone (SAM 2)",
+    REG_NoObjMatCtrls = true,
+    REG_NoMotionBlurCtrls = true,
+    REG_OpNoMask = true,
+    REG_TimeVariant = true,
+    REG_Fuse_NoEdit = true,
+    REG_Version = 100,
+})
+
+local N_PERSONE = 4
+local N_ESCLUSI = 2
+local MODELLI = { "tiny", "small", "base", "large" }
+local BORDI = { "precisi", "morbidi", "netti" }
+
+-- niente "package" dentro i nodi di DaVinci: Windows si riconosce dalle variabili d'ambiente
+local WINDOWS = ((os.getenv("OS") or ""):find("Windows") ~= nil) or (os.getenv("APPDATA") ~= nil)
+local SEP = WINDOWS and "\\" or "/"
+
+local function base_motore()
+    if WINDOWS then
+        return (os.getenv("APPDATA") or "") .. "\\MaskScope"
+    end
+    return (os.getenv("HOME") or "") .. "/.maskscope"
+end
+
+local function python_motore()
+    if WINDOWS then
+        return base_motore() .. "\\venv\\Scripts\\python.exe"
+    end
+    return base_motore() .. "/venv/bin/python"
+end
+
+-- registro: %APPDATA%\MaskScope\log.txt (e Console di DaVinci)
+local function log(msg)
+    msg = tostring(msg)
+    print("[MaskScope] " .. msg)
+    pcall(function()
+        local f = io.open(base_motore() .. (WINDOWS and "\\" or "/") .. "log.txt", "a")
+        if f then
+            f:write(os.date("%Y-%m-%d %H:%M:%S") .. "  " .. msg .. "\n")
+            f:close()
+        end
+    end)
+end
+
+local leggi_intervallo   -- definita piu' in basso, usata anche dal pulsante
+
+local function esiste(p)
+    local f = io.open(p, "r")
+    if f then f:close() return true end
+    return false
+end
+
+local function cartella_esiste(p)
+    if bmd and bmd.direxists then
+        local ok, r = pcall(bmd.direxists, p)
+        if ok then return r and true or false end
+    end
+    return false
+end
+
+local function crea_cartella(p)
+    if cartella_esiste(p) then return end
+    if bmd and bmd.createdir then pcall(bmd.createdir, p) end
+    if not cartella_esiste(p) then
+        if WINDOWS then
+            os.execute('if not exist "' .. p .. '" mkdir "' .. p .. '"')
+        else
+            os.execute('mkdir -p "' .. p .. '"')
+        end
+    end
+end
+
+local function json_str(s)
+    return '"' .. tostring(s):gsub("\\", "\\\\"):gsub('"', '\\"') .. '"'
+end
+
+local function num(x)
+    return (string.format("%.6f", x):gsub(",", "."))   -- sempre col punto, qualunque lingua
+end
+
+function Create()
+    InImage = self:AddInput("Input", "Input", {
+        LINKID_DataType = "Image",
+        LINK_Main = 1,
+        INP_Required = true,
+    })
+
+    InInfo = self:AddInput("MaskScope versione " .. VERSIONE, "Info", {
+        LINKID_DataType = "Text",
+        INPID_InputControl = "LabelControl",
+        INP_External = false,
+        INP_Passive = true,
+    })
+
+    InStato = self:AddInput("Stato", "Stato", {
+        LINKID_DataType = "Text",
+        INPID_InputControl = "TextEditControl",
+        TEC_Lines = 2,
+        TEC_Wrap = true,
+        TEC_ReadOnly = true,
+        INP_External = false,
+        INP_Passive = true,
+    })
+
+    InPersona, InAttiva = {}, {}
+    for i = 1, N_PERSONE do
+        InAttiva[i] = self:AddInput("Persona " .. i, "Attiva" .. i, {
+            LINKID_DataType = "Number",
+            INPID_InputControl = "CheckboxControl",
+            INP_Integer = true,
+            INP_Default = (i == 1) and 1 or 0,
+            INP_DoNotifyChanged = true,
+            INP_External = false,
+        })
+        InPersona[i] = self:AddInput("Mirino persona " .. i, "Persona" .. i, {
+            LINKID_DataType = "Point",
+            INPID_InputControl = "OffsetControl",
+            INPID_PreviewControl = "CrosshairControl",
+            INP_DefaultX = 0.3 + 0.13 * (i - 1),
+            INP_DefaultY = 0.55,
+            PC_Visible = (i == 1),
+            IC_Visible = (i == 1),
+        })
+    end
+
+    InEscludi, InEscludiAttivo = {}, {}
+    for i = 1, N_ESCLUSI do
+        InEscludiAttivo[i] = self:AddInput("Escludi zona " .. i, "EscludiAttivo" .. i, {
+            LINKID_DataType = "Number",
+            INPID_InputControl = "CheckboxControl",
+            INP_Integer = true,
+            INP_Default = 0,
+            INP_DoNotifyChanged = true,
+            INP_External = false,
+        })
+        InEscludi[i] = self:AddInput("Mirino escludi " .. i, "Escludi" .. i, {
+            LINKID_DataType = "Point",
+            INPID_InputControl = "OffsetControl",
+            INPID_PreviewControl = "CrosshairControl",
+            INP_DefaultX = 0.1,
+            INP_DefaultY = 0.1 + 0.1 * i,
+            PC_Visible = false,
+            IC_Visible = false,
+        })
+    end
+
+    InQualita = self:AddInput("Qualita", "Qualita", {
+        LINKID_DataType = "Number",
+        INPID_InputControl = "ComboControl",
+        INP_Integer = true,
+        INP_Default = 1,
+        INP_External = false,
+        { CCS_AddString = "Veloce" },
+        { CCS_AddString = "Buona" },
+        { CCS_AddString = "Ottima" },
+        { CCS_AddString = "Massima (lenta)" },
+    })
+
+    InBordi = self:AddInput("Bordi", "Bordi", {
+        LINKID_DataType = "Number",
+        INPID_InputControl = "ComboControl",
+        INP_Integer = true,
+        INP_Default = 0,
+        INP_External = false,
+        { CCS_AddString = "Precisi (capelli, dettagli)" },
+        { CCS_AddString = "Morbidi" },
+        { CCS_AddString = "Netti" },
+    })
+
+    InAllarga = self:AddInput("Allarga / restringi (px)", "Allarga", {
+        LINKID_DataType = "Number",
+        INPID_InputControl = "SliderControl",
+        INP_Integer = true,
+        INP_Default = 0,
+        INP_MinScale = -20,
+        INP_MaxScale = 20,
+        INP_External = false,
+    })
+
+    InPulizia = self:AddInput("Pulizia (buchi e macchioline)", "Pulizia", {
+        LINKID_DataType = "Number",
+        INPID_InputControl = "CheckboxControl",
+        INP_Integer = true,
+        INP_Default = 1,
+        INP_External = false,
+    })
+
+    InCalcola = self:AddInput("Calcola maschera", "Calcola", {
+        LINKID_DataType = "Number",
+        INPID_InputControl = "ButtonControl",
+        INP_External = false,
+        INP_Passive = true,
+        INP_DoNotifyChanged = true,
+    })
+
+    InUscita = self:AddInput("Uscita", "Uscita", {
+        LINKID_DataType = "Number",
+        INPID_InputControl = "ComboControl",
+        INP_Integer = true,
+        INP_Default = 0,
+        INP_External = false,
+        { CCS_AddString = "Persone su sfondo trasparente" },
+        { CCS_AddString = "Solo maschera (bianco/nero)" },
+        { CCS_AddString = "Sfondo senza le persone" },
+    })
+
+    -- dati interni, salvati con la composizione
+    InLavoro = self:AddInput("Lavoro", "Lavoro", {
+        LINKID_DataType = "Text",
+        INPID_InputControl = "TextEditControl",
+        INPS_DefaultText = "",
+        IC_Visible = false,
+        INP_External = false,
+    })
+    InPrimo = self:AddInput("Primo fotogramma (-1 = automatico)", "Primo", {
+        LINKID_DataType = "Number",
+        INPID_InputControl = "SliderControl",
+        INP_Integer = true,
+        INP_Default = -1,
+        INP_MinAllowed = -1,
+        INP_MinScale = -1,
+        INP_MaxScale = 1000,
+        INP_External = false,
+    })
+    InUltimo = self:AddInput("Ultimo fotogramma (-1 = automatico)", "Ultimo", {
+        LINKID_DataType = "Number",
+        INPID_InputControl = "SliderControl",
+        INP_Integer = true,
+        INP_Default = -1,
+        INP_MinAllowed = -1,
+        INP_MinScale = -1,
+        INP_MaxScale = 1000,
+        INP_External = false,
+    })
+    InAutoDa = self:AddInput("AutoDa", "AutoDa", {
+        LINKID_DataType = "Number", INPID_InputControl = "SliderControl",
+        INP_Default = -1, IC_Visible = false, INP_External = false,
+    })
+    InAutoA = self:AddInput("AutoA", "AutoA", {
+        LINKID_DataType = "Number", INPID_InputControl = "SliderControl",
+        INP_Default = -1, IC_Visible = false, INP_External = false,
+    })
+    InForzaBtn = self:AddInput("Avvia con i fotogrammi raccolti", "ForzaBtn", {
+        LINKID_DataType = "Number",
+        INPID_InputControl = "ButtonControl",
+        INP_External = false,
+        INP_Passive = true,
+        INP_DoNotifyChanged = true,
+    })
+    InForza = self:AddInput("Forza", "Forza", {
+        LINKID_DataType = "Number", INPID_InputControl = "SliderControl",
+        INP_Default = 0, IC_Visible = false, INP_External = false,
+    })
+    InAggiorna = self:AddInput("Aggiorna anteprima", "Aggiorna", {
+        LINKID_DataType = "Number",
+        INPID_InputControl = "ButtonControl",
+        INP_External = false,
+        INP_Passive = true,
+        INP_DoNotifyChanged = true,
+    })
+    InVersione = self:AddInput("Versione", "Versione", {
+        LINKID_DataType = "Number", INPID_InputControl = "SliderControl",
+        INP_Default = 0, IC_Visible = false, INP_External = false,
+    })
+    InChiave = self:AddInput("Chiave", "Chiave", {
+        LINKID_DataType = "Number",
+        INPID_InputControl = "SliderControl",
+        INP_Default = 0,
+        IC_Visible = false,
+        INP_External = false,
+    })
+
+    InAggiornaMS = self:AddInput("Aggiorna MaskScope", "AggiornaMS", {
+        LINKID_DataType = "Number",
+        INPID_InputControl = "ButtonControl",
+        INP_External = false,
+        INP_Passive = true,
+        INP_DoNotifyChanged = true,
+    })
+
+    OutImage = self:AddOutput("Output", "Output", {
+        LINKID_DataType = "Image",
+        LINK_Main = 1,
+    })
+end
+
+-- scarica l'ultima versione da GitHub (tankizzu/MaskScope) e la installa
+function aggiorna_maskscope()
+    if not WINDOWS then
+        InStato:SetSource(Text("L'aggiornamento automatico c'e' solo su Windows."), 0, 0)
+        return
+    end
+    local url = "https://raw.githubusercontent.com/tankizzu/MaskScope/main/aggiorna.ps1"
+    local ps = "$ProgressPreference='SilentlyContinue'; " ..
+        "$p=Join-Path $env:TEMP 'maskscope_aggiorna.ps1'; " ..
+        "try { Invoke-WebRequest -UseBasicParsing -Uri ('" .. url .. "?t=' + [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()) -OutFile $p } " ..
+        "catch { Write-Host ('ERRORE: ' + $_); Write-Host 'Il repository GitHub deve essere Pubblico.'; Read-Host 'Premi INVIO'; exit 1 }; " ..
+        "& powershell -NoProfile -ExecutionPolicy Bypass -File $p"
+    local cmd = '"start "Aggiorna MaskScope" /wait powershell -NoProfile -ExecutionPolicy Bypass -Command "' .. ps .. '""'
+    log("Aggiornamento: " .. cmd)
+    InStato:SetSource(Text("Aggiornamento in corso nella finestra 'Aggiorna MaskScope'..."), 0, 0)
+    os.execute(cmd)
+    local f = io.open(base_motore() .. "\\versione.txt", "r")
+    local v = f and f:read("*a"):gsub("%s+", "") or "?"
+    if f then f:close() end
+    log("Aggiornamento terminato, versione scaricata: " .. v)
+    if v ~= VERSIONE then
+        InStato:SetSource(Text("Scaricata la versione " .. v .. ". Chiudi e riapri DaVinci per usarla."), 0, 0)
+    else
+        InStato:SetSource(Text("Hai gia' l'ultima versione (" .. v .. ")."), 0, 0)
+    end
+end
+
+function NotifyChanged(inp, param, time)
+    if not param then return end
+    for i = 1, N_PERSONE do
+        if inp == InAttiva[i] then
+            local on = param.Value == 1
+            InPersona[i]:SetAttrs({ PC_Visible = on, IC_Visible = on })
+        end
+    end
+    for i = 1, N_ESCLUSI do
+        if inp == InEscludiAttivo[i] then
+            local on = param.Value == 1
+            InEscludi[i]:SetAttrs({ PC_Visible = on, IC_Visible = on })
+        end
+    end
+    if inp == InAggiornaMS and param.Value == 1 then
+        aggiorna_maskscope()
+    end
+    if inp == InForzaBtn and param.Value == 1 then
+        InForza:SetSource(Number(os.time()), 0, 0)
+        log("Pulsante 'Avvia con i fotogrammi raccolti' premuto")
+    end
+    if inp == InAggiorna and param.Value == 1 then
+        InVersione:SetSource(Number(os.time()), 0, 0)
+    end
+    if inp == InCalcola and param.Value == 1 then
+        if not esiste(python_motore()) then
+            print("[MaskScope] Motore non installato: esegui installa.bat")
+            InStato:SetSource(Text("Motore non installato: esegui prima installa.bat"), 0, 0)
+            return
+        end
+        -- nuova cartella di lavoro = nuovo calcolo; il fotogramma corrente e' quello dei mirini
+        local id = os.date("%Y%m%d_%H%M%S") .. "_" .. tostring(math.random(1000, 9999))
+        log("Pulsante Calcola premuto (fotogramma " .. tostring(self.Comp.CurrentTime) .. ", lavoro " .. id .. ")")
+        InChiave:SetSource(Number(self.Comp.CurrentTime or time or 0), 0, 0)
+        local s, e = leggi_intervallo()
+        InAutoDa:SetSource(Number(s or -1), 0, 0)
+        InAutoA:SetSource(Number(e or -1), 0, 0)
+        InForza:SetSource(Number(0), 0, 0)
+        InLavoro:SetSource(Text(id), 0, 0)
+        InStato:SetSource(Text("Ora premi PLAY e lascia scorrere la clip fino alla fine: MaskScope raccoglie i fotogrammi."), 0, 0)
+    end
+end
+
+-- intervallo della clip: DaVinci gratuito non offre GetAttrs dentro i nodi, quindi provo piu' strade
+leggi_intervallo = function()
+    local tentativi = {
+        { "Comp:GetAttrs", function()
+            local a = self.Comp:GetAttrs()
+            return a.COMPN_RenderStart or a.COMPN_GlobalStart, a.COMPN_RenderEnd or a.COMPN_GlobalEnd end },
+        { "Comp.RenderStart", function() return self.Comp.RenderStart, self.Comp.RenderEnd end },
+        { "Comp.GlobalStart", function() return self.Comp.GlobalStart, self.Comp.GlobalEnd end },
+        { "fusion:GetCurrentComp", function()
+            local a = fusion:GetCurrentComp():GetAttrs()
+            return a.COMPN_RenderStart or a.COMPN_GlobalStart, a.COMPN_RenderEnd or a.COMPN_GlobalEnd end },
+        { "comp:GetAttrs", function()
+            local a = comp:GetAttrs()
+            return a.COMPN_RenderStart or a.COMPN_GlobalStart, a.COMPN_RenderEnd or a.COMPN_GlobalEnd end },
+        { "bmd.scriptapp", function()
+            local a = bmd.scriptapp("Fusion"):GetCurrentComp():GetAttrs()
+            return a.COMPN_RenderStart or a.COMPN_GlobalStart, a.COMPN_RenderEnd or a.COMPN_GlobalEnd end },
+    }
+    for _, t in ipairs(tentativi) do
+        local ok, s, e = pcall(t[2])
+        if ok and type(s) == "number" and type(e) == "number" and e >= s then
+            log("Intervallo trovato con " .. t[1] .. ": " .. s .. "-" .. e)
+            return math.floor(s + 0.5), math.floor(e + 0.5)
+        end
+    end
+    log("Intervallo automatico non disponibile")
+    return nil, nil
+end
+
+-- come Rembg-Fuse: tutti i file direttamente nella cartella temporanea di DaVinci, senza sottocartelle
+-- (le cartelle per le maschere le crea il motore Python)
+local function cartella_lavoro(id)
+    local tmp = self.Comp:MapPath("Temp:/"):gsub("[/\\]+$", "") .. SEP
+    return tmp .. "MaskScope_" .. id
+end
+
+local function intervallo(req)
+    -- 1. valori scritti a mano nel nodo
+    local p, u = InPrimo:GetValue(req).Value, InUltimo:GetValue(req).Value
+    if p >= 0 and u >= p then
+        log("Intervallo scritto a mano: " .. p .. "-" .. u)
+        return math.floor(p), math.floor(u)
+    end
+    -- 2. valori trovati quando hai premuto il pulsante
+    local s, e = InAutoDa:GetValue(req).Value, InAutoA:GetValue(req).Value
+    if s >= 0 and e >= s then
+        return math.floor(s + 0.5), math.floor(e + 0.5)
+    end
+    -- 3. ultimo tentativo adesso
+    return leggi_intervallo()
+end
+
+-- punti dei mirini, letti sul fotogramma che si sta calcolando (nessuna richiesta di altri fotogrammi)
+local function punti_json(req)
+    local punti = {}
+    for i = 1, N_PERSONE do
+        if InAttiva[i]:GetValue(req).Value == 1 then
+            local p = InPersona[i]:GetValue(req)
+            table.insert(punti, string.format('{"persona": %d, "x": %s, "y": %s, "label": 1}', i, num(p.X), num(p.Y)))
+        end
+    end
+    for i = 1, N_ESCLUSI do
+        if InEscludiAttivo[i]:GetValue(req).Value == 1 then
+            local p = InEscludi[i]:GetValue(req)
+            for k = 1, N_PERSONE do   -- un punto "escludi" vale per tutte le persone attive
+                if InAttiva[k]:GetValue(req).Value == 1 then
+                    table.insert(punti, string.format('{"persona": %d, "x": %s, "y": %s, "label": 0}', k, num(p.X), num(p.Y)))
+                end
+            end
+        end
+    end
+    return "[" .. table.concat(punti, ", ") .. "]"
+end
+
+local function leggi_file(p)
+    local f = io.open(p, "r")
+    if not f then return nil end
+    local t = f:read("*a")
+    f:close()
+    return t
+end
+
+local function scrivi_file(p, t)
+    local f = io.open(p, "w")
+    if f then f:write(t) f:close() end
+end
+
+-- lancia il motore SAM 2 in una finestra con l'avanzamento, e aspetta
+local function avvia_motore(req, dir, s, tot)
+    local frames = dir .. "_f"          -- fotogrammi salvati da DaVinci (file piatti)
+    local uscita = dir .. "_matte"      -- creata dal motore
+    local chiave = math.floor(InChiave:GetValue(req).Value + 0.5)
+    local punti = leggi_file(dir .. "_punti.json") or punti_json(req)
+    local q = MODELLI[InQualita:GetValue(req).Value + 1] or "small"
+    local b = BORDI[InBordi:GetValue(req).Value + 1] or "precisi"
+    scrivi_file(dir .. "_lavoro.json", "{" ..
+        '"prefisso": ' .. json_str(frames) .. ", " ..
+        '"cartella": ' .. json_str(dir .. "_frames") .. ", " ..
+        '"uscita": ' .. json_str(uscita) .. ", " ..
+        '"chiave": ' .. (chiave - s) .. ", " ..
+        '"totale": ' .. tot .. ", " ..
+        '"punti": ' .. punti .. ", " ..
+        '"modello": ' .. json_str(q) .. ", " ..
+        '"bordi": ' .. json_str(b) .. ", " ..
+        '"allarga": ' .. math.floor(InAllarga:GetValue(req).Value) .. ", " ..
+        '"pulizia": ' .. ((InPulizia:GetValue(req).Value == 1) and "true" or "false") .. "}")
+
+    scrivi_file(dir .. "_in_corso", "1")
+    InStato:SetSource(Text("Calcolo in corso nella finestra MaskScope (puo' essere dietro DaVinci)..."), 0, 0)
+    local script = base_motore() .. SEP .. "maskscope_motore.py"
+    local cmd
+    if WINDOWS then
+        cmd = string.format('"start "MaskScope" /wait "%s" "%s" "%s""',
+            python_motore(), script, dir .. "_lavoro.json")
+    else
+        cmd = string.format('"%s" "%s" "%s"', python_motore(), script, dir .. "_lavoro.json")
+    end
+    os.remove(dir .. "_avviato.txt")
+    os.remove(dir .. "_errore.txt")
+    log("Avvio motore: " .. cmd)
+    local r = os.execute(cmd)
+    log("Motore terminato (" .. tostring(r) .. "), partito: " .. tostring(esiste(dir .. "_avviato.txt")) ..
+        ", maschere pronte: " .. tostring(esiste(uscita .. SEP .. "fatto.txt")))
+
+    -- la finestra non e' partita: avvio diretto, senza finestra, salvando l'output nel registro
+    if not esiste(dir .. "_avviato.txt") then
+        local diretto = string.format('"%s" "%s" "%s" --silenzioso', python_motore(), script, dir .. "_lavoro.json")
+        if WINDOWS then diretto = '"' .. diretto .. '"' end
+        log("La finestra non si e' aperta: avvio diretto " .. diretto)
+        InStato:SetSource(Text("Calcolo in corso (senza finestra): attendi, DaVinci resta fermo..."), 0, 0)
+        local h = io.popen(diretto .. " 2>&1")
+        if h then
+            local out = h:read("*a") or ""
+            h:close()
+            scrivi_file(dir .. "_motore_output.txt", out)
+            log("Uscita motore (ultime righe): " .. out:sub(-600))
+        else
+            log("Avvio diretto non riuscito")
+        end
+    end
+    local err = leggi_file(dir .. "_errore.txt")
+    if err then
+        log("Errore del motore: " .. err)
+        scrivi_file(dir .. "_errore_motore", err)
+    end
+    os.remove(dir .. "_in_corso")
+    if not esiste(uscita .. SEP .. "fatto.txt") then
+        scrivi_file(dir .. "_fallito", "1")
+    end
+    -- fa ricalcolare i fotogrammi gia' mostrati, cosi' compare la maschera
+    pcall(function() InVersione:SetSource(Number(os.time()), 0, 0) end)
+end
+
+-- raccoglie il fotogramma corrente; quando ci sono tutti, avvia il motore
+local function raccogli(req, dir, src)
+    local frames = dir .. "_f"
+
+    -- intervallo della clip, fissato una volta per lavoro
+    local s, e
+    local txt = leggi_file(dir .. "_intervallo.txt")
+    if txt then
+        s, e = txt:match("(%-?%d+)%s+(%-?%d+)")
+        s, e = tonumber(s), tonumber(e)
+    end
+    if not s then
+        s, e = intervallo(req)
+        if not s then
+            error("Non riesco a sapere quanto e' lunga la clip. Scrivi 'Primo fotogramma' e " ..
+                  "'Ultimo fotogramma' (i numeri ai lati della barra del tempo sotto il visore).", 0)
+        end
+        scrivi_file(dir .. "_intervallo.txt", s .. " " .. e)
+        scrivi_file(dir .. "_inizio.txt", tostring(s))
+        log("Raccolta fotogrammi da " .. s .. " a " .. e)
+    end
+
+    local t = math.floor(req.Time + 0.5)
+    local chiave = math.floor(InChiave:GetValue(req).Value + 0.5)
+    if t == chiave and not esiste(dir .. "_punti.json") then
+        scrivi_file(dir .. "_punti.json", punti_json(req))
+        log("Mirini letti sul fotogramma " .. t)
+    end
+    if t >= s and t <= e then
+        local f = frames .. string.format("%05d.jpg", t - s)
+        if not esiste(f) then
+            -- come Rembg-Fuse: PutFrame con il tempo del fotogramma; se non basta, con 0
+            for _, tempo in ipairs({ req.Time, 0 }) do
+                local c = Clip(f, true)
+                c:Open()
+                c:PutFrame(tempo, src)
+                c:Close()
+                if esiste(f) then break end
+            end
+            if not esiste(f) then
+                log("ERRORE: non riesco a salvare il fotogramma " .. t .. " in " .. f)
+                error("Non riesco a salvare i fotogrammi in " .. f, 0)
+            end
+        end
+    end
+
+    local tot, presenti, primo_mancante = e - s + 1, 0, nil
+    for k = 0, e - s do
+        if esiste(frames .. string.format("%05d.jpg", k)) then
+            presenti = presenti + 1
+        elseif not primo_mancante then
+            primo_mancante = k + s
+        end
+    end
+    local forza = InForza:GetValue(req).Value > 0
+    local in_fondo = t >= e - 1 and presenti >= math.max(2, math.floor(tot * 0.5))
+    local avvia = presenti >= tot or (forza and presenti >= 1) or in_fondo
+    if not avvia then
+        InStato:SetSource(Text("Raccolgo i fotogrammi: " .. presenti .. "/" .. tot ..
+            ". Premi PLAY e lascia scorrere la clip fino alla fine (oppure premi 'Avvia con i fotogrammi raccolti')" ..
+            (primo_mancante and (" (manca dal fotogramma " .. primo_mancante .. ")") or "") .. "."), 0, 0)
+        return false
+    end
+    log("Fotogrammi raccolti: " .. presenti .. "/" .. tot ..
+        (forza and " (avvio forzato)" or (presenti < tot and " (arrivato in fondo alla clip)" or "")))
+    avvia_motore(req, dir, s, tot)
+    return true
+end
+
+local function carica_matte(path)
+    local c = Clip(path, false)
+    c:Open()
+    local m = c:GetFrame(0)
+    c:Close()
+    return m
+end
+
+local process_vero
+
+function Process(req)
+    -- richieste di sola anteprima delle dimensioni: niente calcoli
+    local okp, pre = pcall(function() return req:IsPreCalc() end)
+    if okp and pre then
+        OutImage:Set(req, InImage:GetValue(req))
+        return
+    end
+    local ok, err = pcall(process_vero, req)
+    if not ok then
+        log("ERRORE: " .. tostring(err))
+        pcall(function() InStato:SetSource(Text("ERRORE: " .. tostring(err)), 0, 0) end)
+        OutImage:Set(req, InImage:GetValue(req))
+    end
+end
+
+process_vero = function(req)
+    local src = InImage:GetValue(req)
+    local id = InLavoro:GetValue(req).Value or ""
+    if id == "" then
+        InStato:SetSource(Text("Spunta le persone, mettici sopra i mirini e premi Calcola maschera."), 0, 0)
+        OutImage:Set(req, src)
+        return
+    end
+
+    local dir = cartella_lavoro(id)
+    local fatto = dir .. "_matte" .. SEP .. "fatto.txt"
+    if not esiste(fatto) then
+        if esiste(dir .. "_in_corso") then
+            OutImage:Set(req, src)
+            return
+        end
+        if esiste(dir .. "_fallito") then
+            local err = leggi_file(dir .. "_errore_motore")
+            InStato:SetSource(Text(err and ("ERRORE motore: " .. err)
+                or "Calcolo non riuscito o annullato. Premi di nuovo Calcola maschera."), 0, 0)
+            OutImage:Set(req, src)
+            return
+        end
+        raccogli(req, dir, src)
+        if not esiste(fatto) then
+            OutImage:Set(req, src)
+            return
+        end
+    end
+
+    local s = 0
+    local fi = io.open(dir .. "_inizio.txt", "r")
+    if fi then s = tonumber(fi:read("*a")) or 0 fi:close() end
+    local t = math.floor(req.Time + 0.5)
+    local m = carica_matte(dir .. "_matte" .. SEP .. string.format("m_%05d.png", t - s))
+    if not m then
+        OutImage:Set(req, src)
+        return
+    end
+    InStato:SetSource(Text("Fatto. Se vedi ancora lo sfondo premi Aggiorna anteprima. Per rifare: sposta i mirini e premi Calcola maschera."), 0, 0)
+
+    -- adatta la maschera alla dimensione dell'immagine (es. proxy)
+    if m.Width ~= src.Width or m.Height ~= src.Height then
+        local r = Image({ IMG_Like = src })
+        local ok = pcall(function()
+            m:Resize(r, { RSZ_Filter = "Bicubic", RSZ_Width = src.Width, RSZ_Height = src.Height })
+        end)
+        if ok then m = r end
+    end
+
+    local tutti = { R = "fg.R", G = "fg.R", B = "fg.R", A = "fg.R" }
+    local uscita = InUscita:GetValue(req).Value
+    local out
+    if uscita == 1 then          -- solo maschera
+        out = m:ChannelOpOf("Copy", m, tutti)
+    elseif uscita == 2 then      -- sfondo senza persone
+        local bianco = Image({ IMG_Like = m })
+        bianco:Fill(Pixel({ R = 1, G = 1, B = 1, A = 1 }))
+        local inv = bianco:ChannelOpOf("Subtract", m, tutti)
+        out = src:ChannelOpOf("Multiply", inv, tutti)
+    else                         -- persone su trasparente (premoltiplicato)
+        out = src:ChannelOpOf("Multiply", m, tutti)
+    end
+    OutImage:Set(req, out)
+end
