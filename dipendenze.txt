@@ -1,2 +1,3 @@
 # Librerie aggiuntive richieste dalle nuove versioni di MaskScope (una per riga).
 # Le librerie principali (torch, sam2, opencv, numpy) le installa installa.bat.
+pillow

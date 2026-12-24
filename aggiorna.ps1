@@ -30,6 +30,9 @@ try {
     $files = [ordered]@{
         'MaskScope.fuse'      = $fuses
         'MaskScope.setting'   = $effetti
+        'SocialOverlay.fuse'  = $fuses
+        'SocialOverlay.setting' = $effetti
+        'socialoverlay.py'    = $dest
         'maskscope.py'        = $dest
         'maskscope_motore.py' = $dest
         'dipendenze.txt'      = $dest
@@ -49,6 +52,7 @@ try {
         $comune = Join-Path $env:ProgramData 'Blackmagic Design\DaVinci Resolve\Fusion\Templates\Edit\Effects'
         New-Item -ItemType Directory -Force -Path $comune -ErrorAction Stop | Out-Null
         Copy-Item -Force (Join-Path $effetti 'MaskScope.setting') $comune -ErrorAction Stop
+        Copy-Item -Force (Join-Path $effetti 'SocialOverlay.setting') $comune -ErrorAction Stop
         Write-Host '    MaskScope.setting (cartella comune)'
     } catch { Write-Host '    (cartella comune non scrivibile: uso solo quella utente)' }
 

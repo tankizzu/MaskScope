@@ -1,0 +1,65 @@
+{
+	Tools = ordered() {
+		SocialOverlay = MacroOperator {
+			CtrlWZoom = false,
+			NameSet = true,
+			Inputs = ordered() {
+				MainInput1 = InstanceInput {
+					SourceOp = "SocialOverlay1",
+					Source = "Input",
+				},
+				Input1 = InstanceInput {
+					SourceOp = "SocialOverlay1",
+					Source = "Info",
+				},
+				Input2 = InstanceInput {
+					SourceOp = "SocialOverlay1",
+					Source = "Piattaforma",
+				},
+				Input3 = InstanceInput {
+					SourceOp = "SocialOverlay1",
+					Source = "Interfaccia",
+				},
+				Input4 = InstanceInput {
+					SourceOp = "SocialOverlay1",
+					Source = "Zona",
+				},
+				Input5 = InstanceInput {
+					SourceOp = "SocialOverlay1",
+					Source = "Fuori",
+				},
+				Input6 = InstanceInput {
+					SourceOp = "SocialOverlay1",
+					Source = "Terzi",
+				},
+				Input7 = InstanceInput {
+					SourceOp = "SocialOverlay1",
+					Source = "Centro",
+				},
+				Input8 = InstanceInput {
+					SourceOp = "SocialOverlay1",
+					Source = "Opacita",
+				},
+				Input9 = InstanceInput {
+					SourceOp = "SocialOverlay1",
+					Source = "Stato",
+				},
+			},
+			Outputs = {
+				MainOutput1 = InstanceOutput {
+					SourceOp = "SocialOverlay1",
+					Source = "Output",
+				},
+			},
+			ViewInfo = GroupInfo { Pos = { 0, 0 } },
+			Tools = ordered() {
+				SocialOverlay1 = Fuse.SocialOverlay {
+					CtrlWZoom = false,
+					NameSet = true,
+					ViewInfo = OperatorInfo { Pos = { 0, 0 } },
+				},
+			},
+		},
+	},
+	ActiveTool = "SocialOverlay"
+}

@@ -158,3 +158,30 @@ python maskscope.py "C:\percorso\mio_video.mp4" --inizio 12.5 --fine 20
 
 Produce `..._scontornato.mov` (ProRes 4444 con trasparenza) e `..._matte.mov` (maschera).
 Opzioni: `--modello tiny|small|base|large`, `--bordi precisi|morbidi|netti`, `--allarga N`, `--separati`.
+
+---
+
+# SocialOverlay
+
+Guide dei social sopra il video, per montare bene i video verticali: mostra dove finiranno
+**pulsanti, nome, descrizione e menu** di TikTok, Instagram Reels, YouTube Shorts, Storie e
+Facebook Reels, la **zona sicura** per i testi, la **regola dei terzi** e il **centro**.
+Le interfacce sono disegnate in modo generico (niente loghi): servono a vedere gli ingombri.
+
+Si installa e si aggiorna insieme a MaskScope.
+
+## Come si usa (pagina Edit)
+
+1. Consigliato: in **Effects → Toolbox → Effects** trascina un **Adjustment Clip** sulla traccia più in alto
+   della timeline e allungalo su tutto il video.
+2. Cerca **SocialOverlay** negli effetti e trascinalo sull'Adjustment Clip (o su una clip).
+3. Nell'Inspector scegli il **Social** e cosa vedere: pulsanti e scritte, zona sicura, parte tagliata,
+   regola dei terzi, centro, opacità.
+4. **Prima di esportare spegni l'effetto** (l'interruttore accanto al nome nell'Inspector) o la traccia
+   dell'Adjustment Clip: altrimenti le guide finiscono nel video.
+
+Se la timeline è orizzontale (16:9) e scegli un social verticale, la parte che il social taglia
+diventa scura: utile per reinquadrare.
+
+La prima volta che scegli un social la guida si prepara in pochi secondi (DaVinci resta fermo un
+momento), poi resta salvata in `%APPDATA%\MaskScope\social`.

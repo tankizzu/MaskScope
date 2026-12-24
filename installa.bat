@@ -36,6 +36,7 @@ for /f "usebackq delims=" %%d in (`powershell -NoProfile -Command "[Environment]
 if not exist "%DEST%" mkdir "%DEST%"
 copy /y "%~dp0maskscope.py" "%DEST%\" >nul || goto errore
 copy /y "%~dp0maskscope_motore.py" "%DEST%\" >nul || goto errore
+copy /y "%~dp0socialoverlay.py" "%DEST%\" >nul || goto errore
 copy /y "%~dp0aggiorna.ps1" "%DEST%\" >nul || goto errore
 copy /y "%~dp0versione.txt" "%DEST%\" >nul || goto errore
 copy /y "%~dp0dipendenze.txt" "%DEST%\" >nul || goto errore
@@ -90,10 +91,13 @@ echo  [5/6] Scarico il modello che riconosce le persone...
 echo  [6/6] Aggiungo il nodo MaskScope a DaVinci Resolve...
 if not exist "%FUSES%" mkdir "%FUSES%"
 copy /y "%~dp0MaskScope.fuse" "%FUSES%\" >nul || goto errore
+copy /y "%~dp0SocialOverlay.fuse" "%FUSES%\" >nul || goto errore
 if not exist "%RESOLVE%\Templates\Edit\Effects" mkdir "%RESOLVE%\Templates\Edit\Effects"
 copy /y "%~dp0MaskScope.setting" "%RESOLVE%\Templates\Edit\Effects\" >nul || goto errore
+copy /y "%~dp0SocialOverlay.setting" "%RESOLVE%\Templates\Edit\Effects\" >nul || goto errore
 mkdir "%ProgramData%\Blackmagic Design\DaVinci Resolve\Fusion\Templates\Edit\Effects" >nul 2>&1
 copy /y "%~dp0MaskScope.setting" "%ProgramData%\Blackmagic Design\DaVinci Resolve\Fusion\Templates\Edit\Effects\" >nul 2>&1
+copy /y "%~dp0SocialOverlay.setting" "%ProgramData%\Blackmagic Design\DaVinci Resolve\Fusion\Templates\Edit\Effects\" >nul 2>&1
 
 echo.
 echo  ===  INSTALLAZIONE COMPLETATA  ===

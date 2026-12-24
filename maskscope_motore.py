@@ -612,8 +612,31 @@ def servizio(minuti_attesa=30):
     threading.Thread(target=battito, daemon=True).start()
     print("Servizio MaskScope acceso", flush=True)
     ultimo = time.time()
+    attivita = [time.time()]
+
+    def guide_social():
+        """SocialOverlay: le guide si preparano a parte, anche mentre un calcolo e' in corso."""
+        while acceso[0]:
+            lavori = sorted(glob.glob(os.path.join(glob.escape(cartella), "sociale_*.json")), key=os.path.getmtime)
+            if not lavori:
+                time.sleep(0.2)
+                continue
+            preso = lavori[0] + ".preso"
+            try:
+                os.replace(lavori[0], preso)
+            except OSError:
+                continue
+            try:
+                sys.path.insert(0, cartella)
+                import socialoverlay
+                socialoverlay.esegui(preso)
+                print(f"Guida social pronta: {os.path.basename(lavori[0])}", flush=True)
+            except Exception as e:
+                print(f"Guida social non riuscita: {e}", flush=True)
+            attivita[0] = time.time()
+    threading.Thread(target=guide_social, daemon=True).start()
     try:
-        while time.time() - ultimo < minuti_attesa * 60:
+        while time.time() - max(ultimo, attivita[0]) < minuti_attesa * 60:
             lavori = sorted(glob.glob(os.path.join(glob.escape(cartella), "coda_*.txt")), key=os.path.getmtime)
             if not lavori:
                 time.sleep(0.3)

@@ -1,0 +1,285 @@
+--[[
+SocialOverlay - guide dei social sopra il video, per montare i video verticali.
+
+Mostra dove finiranno pulsanti, nome, descrizione e menu di TikTok, Instagram Reels,
+YouTube Shorts, Storie e Facebook Reels, la zona sicura per i testi, la regola dei terzi
+e il centro. Le interfacce sono disegnate in modo generico, senza loghi.
+
+Nella pagina Edit: Effects > Toolbox > Effects > SocialOverlay, trascinalo su una clip o,
+meglio, su un "Adjustment Clip" sopra tutte le tracce. PRIMA DI ESPORTARE spegnilo
+(occhio/interruttore dell'effetto o della traccia), altrimenti finisce nel video.
+
+Le guide le disegna il motore di MaskScope (stessa installazione) e restano salvate in
+%APPDATA%\MaskScope\social: la prima volta servono pochi secondi.
+]]
+
+VERSIONE = "1.0"
+
+FuRegisterClass("SocialOverlay", CT_Tool, {
+    REGS_Category = "MaskScope",
+    REGS_OpIconString = "SoO",
+    REGS_OpDescription = "Guide dei social (zona sicura, pulsanti, griglia) sopra il video",
+    REG_NoMotionBlurCtrls = true,
+    REG_NoObjMatCtrls = true,
+    REG_OpNoMask = true,
+    REG_Fuse_NoEdit = true,
+    REG_Fuse_NoReload = false,
+    REG_Version = 100,
+})
+
+local PIATTAFORME = { "tiktok", "reels", "shorts", "storia", "fbreels", "post45", "quadrato", "youtube" }
+
+local WINDOWS = ((os.getenv("OS") or ""):find("Windows") ~= nil) or (os.getenv("APPDATA") ~= nil)
+local SEP = WINDOWS and "\\" or "/"
+
+local function base_motore()
+    if WINDOWS then return (os.getenv("APPDATA") or "") .. "\\MaskScope" end
+    return (os.getenv("HOME") or "") .. "/.maskscope"
+end
+
+local function log(msg)
+    msg = tostring(msg)
+    print("[SocialOverlay] " .. msg)
+    pcall(function()
+        local f = io.open(base_motore() .. SEP .. "log.txt", "a")
+        if f then f:write(os.date("%Y-%m-%d %H:%M:%S") .. "  [SocialOverlay] " .. msg .. "\n") f:close() end
+    end)
+end
+
+local function leggi_file(p)
+    local f = io.open(p, "r")
+    if not f then return nil end
+    local t = f:read("*a")
+    f:close()
+    return t
+end
+
+local function scrivi_file(p, t)
+    local f = io.open(p, "w")
+    if f then f:write(t) f:close() return true end
+    return false
+end
+
+local function esiste(p)
+    local f = io.open(p, "r")
+    if f then f:close() return true end
+    return false
+end
+
+local function pythonw()
+    if WINDOWS then
+        local p = base_motore() .. "\\venv\\Scripts\\pythonw.exe"
+        if esiste(p) then return p end
+        return base_motore() .. "\\venv\\Scripts\\python.exe"
+    end
+    return base_motore() .. "/venv/bin/python"
+end
+
+local function servizio_acceso()
+    local t = leggi_file(base_motore() .. SEP .. "servizio_vivo.txt")
+    local v = t and tonumber(t:match("^%s*(%d+)") or "")
+    return v ~= nil and (os.time() - v) < 15
+end
+
+local function avvia(script, argomenti)
+    local cmd
+    if WINDOWS then
+        cmd = string.format('"start "" "%s" "%s" %s"', pythonw(), script, argomenti)
+    else
+        cmd = string.format('"%s" "%s" %s >/dev/null 2>&1 &', pythonw(), script, argomenti)
+    end
+    log("Avvio: " .. cmd)
+    os.execute(cmd)
+end
+
+-- nome della guida: solo lettere (con un numero finale DaVinci crede a una sequenza di immagini)
+local function chiave_lettere(t)
+    local h1, h2 = 5381, 52711
+    for i = 1, #t do
+        local c = t:byte(i)
+        h1 = (h1 * 33 + c) % 2147483647
+        h2 = (h2 * 31 + c * 7) % 2147483629
+    end
+    local out = {}
+    for _, h in ipairs({ h1, h2 }) do
+        for _ = 1, 7 do
+            out[#out + 1] = string.char(97 + h % 26)
+            h = math.floor(h / 26)
+        end
+    end
+    return "so_" .. table.concat(out)
+end
+
+local function carica_png(path)
+    local c = Clip(path, false)
+    c:Open()
+    local img = c:GetFrame(0)
+    c:Close()
+    return img
+end
+
+function Create()
+    InImage = self:AddInput("Input", "Input", {
+        LINKID_DataType = "Image",
+        LINK_Main = 1,
+        INP_Required = true,
+    })
+
+    InInfo = self:AddInput("SocialOverlay versione " .. VERSIONE, "Info", {
+        LINKID_DataType = "Text",
+        INPID_InputControl = "LabelControl",
+        INP_External = false,
+        INP_Passive = true,
+        IC_ControlPage = 0,
+    })
+
+    InPiattaforma = self:AddInput("Social", "Piattaforma", {
+        LINKID_DataType = "Number",
+        INPID_InputControl = "ComboControl",
+        INP_Integer = true,
+        INP_Default = 0,
+        INP_External = false,
+        { CCS_AddString = "TikTok" },
+        { CCS_AddString = "Instagram Reels" },
+        { CCS_AddString = "YouTube Shorts" },
+        { CCS_AddString = "Storia Instagram" },
+        { CCS_AddString = "Facebook Reels" },
+        { CCS_AddString = "Post Instagram 4:5" },
+        { CCS_AddString = "Post quadrato 1:1" },
+        { CCS_AddString = "YouTube 16:9" },
+    })
+
+    local function casella(nome, id, def)
+        return self:AddInput(nome, id, {
+            LINKID_DataType = "Number",
+            INPID_InputControl = "CheckboxControl",
+            INP_Integer = true,
+            INP_Default = def,
+            INP_External = false,
+        })
+    end
+    InInterfaccia = casella("Pulsanti e scritte del social", "Interfaccia", 1)
+    InZona = casella("Zona sicura per i testi", "Zona", 1)
+    InFuori = casella("Scurisci quello che il social taglia", "Fuori", 1)
+    InTerzi = casella("Regola dei terzi", "Terzi", 0)
+    InCentro = casella("Centro", "Centro", 0)
+
+    InOpacita = self:AddInput("Opacita' delle guide", "Opacita", {
+        LINKID_DataType = "Number",
+        INPID_InputControl = "SliderControl",
+        INP_Default = 0.8,
+        INP_MinScale = 0.1,
+        INP_MaxScale = 1.0,
+        INP_MinAllowed = 0.05,
+        INP_MaxAllowed = 1.0,
+        INP_External = false,
+    })
+
+    InStato = self:AddInput("Stato", "Stato", {
+        LINKID_DataType = "Text",
+        INPID_InputControl = "TextEditControl",
+        TEC_Lines = 3,
+        TEC_ReadOnly = true,
+        INP_External = false,
+        INP_Passive = true,
+        INPS_DefaultText = "Scegli il social. PRIMA DI ESPORTARE spegni questo effetto, altrimenti le guide finiscono nel video.",
+    })
+
+    OutImage = self:AddOutput("Output", "Output", {
+        LINKID_DataType = "Image",
+        LINK_Main = 1,
+    })
+end
+
+local function stato(t)
+    pcall(function() InStato:SetSource(Text(t), 0, 0) end)
+end
+
+-- ultima guida caricata: non la rileggo a ogni fotogramma
+GUIDA = GUIDA or { chiave = nil }
+
+local function prepara_guida(req, W, H)
+    local piatt = PIATTAFORME[math.floor(InPiattaforma:GetValue(req).Value + 0.5) + 1] or "tiktok"
+    local function si(inp) return (inp:GetValue(req).Value == 1) and "true" or "false" end
+    local opac = string.format("%.2f", InOpacita:GetValue(req).Value)
+    local desc = table.concat({ piatt, W, H, si(InInterfaccia), si(InZona), si(InFuori), si(InTerzi), si(InCentro), opac, "v1" }, "|")
+    local chiave = chiave_lettere(desc)
+    if GUIDA.chiave == chiave and GUIDA.colore then return GUIDA end
+
+    local cartella = base_motore() .. SEP .. "social"
+    local base = cartella .. SEP .. chiave
+    if not esiste(base .. "_pronto.txt") then
+        if not esiste(pythonw()) then
+            error("SocialOverlay usa il motore di MaskScope: installa prima MaskScope (installa.bat).", 0)
+        end
+        local job = base_motore() .. SEP .. "sociale_" .. chiave .. ".json"
+        local testo = string.format(
+            '{"tipo": "social", "larghezza": %d, "altezza": %d, "piattaforma": "%s", "interfaccia": %s, ' ..
+            '"zona": %s, "fuori": %s, "terzi": %s, "centro": %s, "opacita": %s, "uscita": "%s"}',
+            W, H, piatt, si(InInterfaccia), si(InZona), si(InFuori), si(InTerzi), si(InCentro), opac,
+            (base:gsub("\\", "\\\\")))
+        os.remove(base .. "_errore.txt")
+        scrivi_file(job, testo)
+        log("Preparo la guida " .. desc)
+        local diretto = false
+        if not servizio_acceso() then
+            -- motore spento: disegno la guida con un programma a parte (pochi secondi)
+            avvia(base_motore() .. SEP .. "socialoverlay.py", '"' .. job .. '"')
+            diretto = true
+        end
+        local inizio = os.time()
+        while not esiste(base .. "_pronto.txt") and not esiste(base .. "_errore.txt") do
+            local passati = os.time() - inizio
+            if passati > 4 and not diretto and esiste(job) then
+                -- il servizio acceso e' di una versione vecchia senza guide: faccio da solo
+                avvia(base_motore() .. SEP .. "socialoverlay.py", '"' .. job .. '"')
+                diretto = true
+            end
+            if passati > 25 then break end
+            for _ = 1, 200000 do end   -- piccola pausa
+        end
+        if esiste(base .. "_errore.txt") then
+            error("guida non disegnata: " .. (leggi_file(base .. "_errore.txt") or "?"), 0)
+        end
+        if not esiste(base .. "_pronto.txt") then
+            error("la guida non e' pronta (vedi %APPDATA%\\MaskScope\\motore_log.txt). Cambia un'opzione per riprovare.", 0)
+        end
+    end
+    local colore = carica_png(base .. "_colore.png")
+    local alfa = carica_png(base .. "_alfa.png")
+    if not colore or not alfa then error("non riesco a leggere la guida " .. base, 0) end
+    GUIDA = { chiave = chiave, colore = colore, alfa = alfa }
+    return GUIDA
+end
+
+local function processa(req)
+    local src = InImage:GetValue(req)
+    local g = prepara_guida(req, src.Width, src.Height)
+    if g.colore.Width ~= src.Width or g.colore.Height ~= src.Height then
+        GUIDA = { chiave = nil }
+        error("misura della guida diversa dal video", 0)
+    end
+    -- video * (1 - alfa) + colore (gia' moltiplicato per alfa)
+    local tutti = { R = "fg.R", G = "fg.R", B = "fg.R", A = "fg.R" }
+    local bianco = Image({ IMG_Like = g.alfa })
+    bianco:Fill(Pixel({ R = 1, G = 1, B = 1, A = 1 }))
+    local inv = bianco:ChannelOpOf("Subtract", g.alfa, tutti)
+    local base = src:ChannelOpOf("Multiply", inv, { R = "fg.R", G = "fg.R", B = "fg.R" })
+    local out = base:ChannelOpOf("Add", g.colore, { R = "fg.R", G = "fg.G", B = "fg.B" })
+    OutImage:Set(req, out)
+    stato("Guida attiva. PRIMA DI ESPORTARE spegni questo effetto, altrimenti le guide finiscono nel video.")
+end
+
+function Process(req)
+    local okp, pre = pcall(function() return req:IsPreCalc() end)
+    if okp and pre then
+        OutImage:Set(req, InImage:GetValue(req))
+        return
+    end
+    local ok, err = pcall(processa, req)
+    if not ok then
+        log("ERRORE: " .. tostring(err))
+        stato("ERRORE: " .. tostring(err))
+        OutImage:Set(req, InImage:GetValue(req))
+    end
+end
